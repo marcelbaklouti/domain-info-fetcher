@@ -118,7 +118,7 @@ export function lookupMx(client: DnsClient, name: string): Promise<MxRecord[]> {
 function toCaaRecord(record: Record<string, unknown>): CaaRecord | null {
   const critical = record.critical === 128 || record.critical === 1;
   for (const [tag, value] of Object.entries(record)) {
-    if (tag !== 'critical' && typeof value === 'string') {
+    if (tag !== 'critical' && tag !== 'type' && typeof value === 'string') {
       return { critical, tag, value };
     }
   }

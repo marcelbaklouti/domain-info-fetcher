@@ -43,7 +43,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:package",
-    "check:package": "publint && attw --pack . --profile node16",
+    "check:package": "publint --pack npm && attw --pack . --profile node16",
     "prepublishOnly": "npm run check",
     "cli": "tsx src/cli.ts",
     "example": "tsx examples/basic-usage.ts",
