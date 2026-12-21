@@ -1,9 +1,9 @@
 ---
 name: Feature request
 about: Suggest an idea for domain-info-fetcher
-title: "[FEATURE] "
+title: '[FEATURE] '
 labels: enhancement
-assignees: ""
+assignees: ''
 ---
 
 ## Feature Description

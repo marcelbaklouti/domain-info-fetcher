@@ -7,77 +7,49 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
         with:
-          fetch-depth: 0  # Fetch all history for release notes
+          fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v5
         with:
-          node-version: 18
-          registry-url: https://npm.pkg.github.com
-
-      - name: Cache npm dependencies
-        uses: actions/cache@v3
-        id: npm-cache
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-
-
-      - name: Cache pnpm dependencies
-        uses: actions/cache@v3
-        id: pnpm-cache
-        with:
-          path: ~/.pnpm-store
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run build
-        run: npm run build
+      - name: Check types, lint, format, tests, build and package
+        run: npm run check
 
-      - name: Test
-        run: npm test
-
-      - name: Get package version
-        id: get_version
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
-        
-      - name: Generate Release Notes
-        id: release_notes
+      - name: Read package version
+        id: package
         run: |
-          RELEASE_NOTES=$(git log $(git describe --tags --abbrev=0 2>/dev/null || echo HEAD^)..HEAD --pretty=format:"- %s")
-          echo "notes=${RELEASE_NOTES//$'\n'/%0A}" >> $GITHUB_OUTPUT
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse "v$version" >/dev/null 2>&1; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Create GitHub Release
-        if: success()
-        run: |
-          echo "${{ steps.release_notes.outputs.notes }}" > release_notes.txt
-          gh release create v${{ steps.get_version.outputs.version }} \
-            --title "Release v${{ steps.get_version.outputs.version }}" \
-            --notes-file release_notes.txt
+      - name: Publish to npm
+        if: steps.package.outputs.released == 'false'
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub release
+        if: steps.package.outputs.released == 'false'
+        run: gh release create "v${{ steps.package.outputs.version }}" --title "Release v${{ steps.package.outputs.version }}" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
-
-      - name: Publish to npm registry
-        if: success()
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
-          npm publish --access public
-          echo "Release published to npm package registry"
-

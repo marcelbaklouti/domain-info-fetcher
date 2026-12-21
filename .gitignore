@@ -5,6 +5,6 @@ coverage/
 .env.*
 *.log
 *.pid
-*.lock
+*.tgz
 .DS_Store
 .vscode/

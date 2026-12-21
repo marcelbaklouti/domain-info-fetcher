@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2026-12-21
+
+Complete rewrite. See [docs/upgrading-to-v4.md](docs/upgrading-to-v4.md) for the upgrade steps.
+
+### Added
+
+- Security audit: every result contains `findings` with severity and recommendation, and a `score` from 0 to 100 with a grade from A to F
+- Post-quantum assessment: `postQuantum` reports whether key exchange (ML-KEM hybrid groups) and certificates (ML-DSA, SLH-DSA) are quantum safe, with notices and migration steps
+- [Post-quantum migration guide](docs/post-quantum-migration.md)
+- TLS details: negotiated protocol and cipher, supported TLS versions, certificate chain, trust and hostname validation, key and signature algorithms
+- HTTP details: redirect chain, HTTP to HTTPS redirect check, security headers (HSTS, CSP and others)
+- DNS: AAAA, CNAME, SOA, CAA, HTTPS records and DNSSEC (DS, DNSKEY), custom DNS servers
+- Email security: SPF, DMARC, DKIM and MTA-STS
+- Registration data through RDAP with WHOIS as fallback
+- `checkCertificate`, `checkPostQuantum`, `formatReport`, `parseDomain`, `auditDomain`
+- Batch API with `concurrency`, `onProgress` and a summary
+- Options: `sections`, `retries`, `retryDelay`, `signal`, `dnsServers`, `resolveTo`, `ports`, `ca`, `probeProtocols`, `probePostQuantum`, `dkimSelectors`, `registrationSource`, `cache`, `cacheTtl`, `includeRaw`
+- CLI thresholds for monitoring and CI: `--fail-on`, `--min-score`, `--cert-days`, `--domain-days` with exit code 2
+- CLI report formats: `table`, `json`, `ndjson`, `csv`, `markdown`, `sarif`
+- CLI options `--quick`, `--details`, `--raw`, `--quiet`, `--no-color`, `--dns-server`, `--resolve-to`, `--port`, `--http-port`, `--ca`, `--registration-source`, `--whois-server`, `--rdap-url`, `--dkim-selector`, stdin input with `--file -`
+- ESM and CommonJS builds with type definitions for both
+- Internationalized domain names and public suffix aware domain parsing
+- Offline test suite against local TLS, HTTP, DNS, WHOIS and RDAP servers
+- CI workflow for Node.js 22 and 24
+
+### Changed
+
+- **Breaking:** Node.js 22.13 or newer is required
+- **Breaking:** the result shape is new (`tls`, `http`, `dns`, `email`, `registration`, `postQuantum`, `findings`, `score`, `errors`); all dates are ISO strings
+- **Breaking:** `fetchDomainInfo` no longer throws when a single check fails; failed checks are listed in `errors`
+- **Breaking:** `fetchMultipleDomainInfo` returns `{ results, summary }`
+- **Breaking:** certificate PEMs and raw registration data are only included with `includeRaw: true`
+- **Breaking:** `www.` is no longer removed from the input
+- **Breaking:** CLI filters use the sections `tls`, `http`, `dns`, `email`, `registration`
+- CLI exit codes: 0 success, 1 lookup failed, 2 threshold violated, 64 usage error
+- Cookies sent by the server are never part of the result
+
+### Dependencies
+
+- Removed `chalk`; colors use the built-in `node:util` `styleText`
+- Added `tldts` for the public suffix list (the only runtime dependency)
+- Jest replaced by Vitest 5
+- ESLint 8 replaced by ESLint 10 with flat config and typescript-eslint 8
+- TypeScript 5 replaced by TypeScript 6.0 (TypeScript 7 is not yet supported by typescript-eslint)
+- Prettier 3.10
+
 ## [3.0.0] - 2025-09-06
 
 ### Added

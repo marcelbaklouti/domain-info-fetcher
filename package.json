@@ -1,85 +1,108 @@
 {
   "name": "domain-info-fetcher",
-  "version": "3.0.0",
-  "description": "A powerful TypeScript/JavaScript tool for comprehensive domain analysis, featuring detailed WHOIS data with registration dates, registrars, and domain status. Offers SSL certificate extraction (with PEM support), DNS records, and server details. Includes a feature-rich CLI with colorized output, full TypeScript support, and flexible data export options. Perfect for domain monitoring, security analysis, and compliance checks.",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
-  "bin": {
-    "domain-info-fetcher": "dist/bin/cli.js"
+  "version": "4.0.0",
+  "description": "Domain intelligence for Node.js: TLS and certificate analysis, post-quantum readiness, HTTP security headers, DNS, DNSSEC, email security (SPF, DMARC, DKIM, MTA-STS), RDAP and WHOIS, with a security audit, health score, batch API and a CI-ready CLI.",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
   },
+  "bin": {
+    "domain-info-fetcher": "dist/esm/cli.js"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/marcelbaklouti/domain-info-fetcher.git"
   },
   "scripts": {
-    "build": "tsc",
-    "test": "jest",
-    "prepare": "npm run build",
-    "prepublishOnly": "npm test && npm run build",
-    "clean": "rm -rf dist",
-    "lint": "eslint . --ext .ts",
-    "format": "prettier --write \"**/*.ts\"",
-    "npm:lockfile": "npm i --package-lock-only",
-    "pnpm:lockfile": "pnpm install --lockfile-only",
-    "example": "ts-node examples/basic-usage.ts",
-    "example:multi": "ts-node examples/multiple-domains.ts",
-    "example:subdomain": "ts-node examples/subdomain-usage.ts",
-    "example:certificate": "ts-node examples/certificate-usage.ts",
-    "example:whois": "ts-node examples/whois-usage.ts",
-    "cli": "ts-node bin/cli.ts"
+    "clean": "node scripts/clean.mjs",
+    "build": "npm run clean && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node scripts/finalize-build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:package",
+    "check:package": "publint && attw --pack . --profile node16",
+    "prepublishOnly": "npm run check",
+    "cli": "tsx src/cli.ts",
+    "example": "tsx examples/basic-usage.ts",
+    "example:batch": "tsx examples/batch-usage.ts",
+    "example:pq": "tsx examples/post-quantum-check.ts",
+    "example:monitor": "tsx examples/certificate-monitoring.ts"
   },
   "engines": {
-    "node": ">=18.15.0"
+    "node": ">=22.13.0"
   },
   "keywords": [
-    "nodejs",
-    "typescript",
-    "ssl-certificate",
-    "dns-record",
-    "dns-lookup",
-    "security-tools",
-    "cli-tool",
-    "certificate-management",
-    "domain-monitoring",
+    "domain",
     "domain-info",
-    "Domain infos",
-    "SSL certificate",
-    "SSL",
-    "TLS certificate",
-    "TLS",
-    "server info",
-    "DNS records",
-    "DNS",
-    "HTTP status codes",
-    "HTTP",
-    "WHOIS",
-    "domain-registration",
-    "domain-expiry",
-    "registrar-info",
-    "domain-status",
-    "domain-ownership",
-    "domain-lookup",
-    "domain-analysis"
+    "domain-monitoring",
+    "tls",
+    "ssl",
+    "ssl-certificate",
+    "certificate",
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "dns",
+    "dnssec",
+    "caa",
+    "spf",
+    "dmarc",
+    "dkim",
+    "mta-sts",
+    "rdap",
+    "whois",
+    "security-headers",
+    "hsts",
+    "security-audit",
+    "cli",
+    "sarif",
+    "typescript"
   ],
-  "author": " Marcel Baklouti <marcel@baklouti.de>",
+  "author": "Marcel Baklouti <marcel@baklouti.de>",
   "license": "MIT",
   "bugs": {
     "url": "https://github.com/marcelbaklouti/domain-info-fetcher/issues"
   },
   "homepage": "https://github.com/marcelbaklouti/domain-info-fetcher#readme",
   "dependencies": {
-    "chalk": "^4.1.2"
+    "tldts": "^7.6.10"
   },
   "devDependencies": {
-    "@types/jest": "^29.5.14",
-    "@types/node": "^18.19.76",
-    "@typescript-eslint/eslint-plugin": "^8.25.0",
-    "@typescript-eslint/parser": "^8.25.0",
-    "eslint": "^8.57.0",
-    "jest": "^29.7.0",
-    "prettier": "^3.5.2",
-    "ts-jest": "^29.2.6",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.7.3"
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "publint": "^0.3.25",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
   }
 }

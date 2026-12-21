@@ -1,9 +1,9 @@
 ---
 name: Roadmap Implementation
 about: Track implementation of a roadmap feature
-title: "[ROADMAP] "
+title: '[ROADMAP] '
 labels: roadmap
-assignees: ""
+assignees: ''
 ---
 
 ## Roadmap Item

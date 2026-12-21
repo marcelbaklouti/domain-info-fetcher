@@ -1,0 +1,7 @@
+dist
+coverage
+node_modules
+package-lock.json
+pnpm-lock.yaml
+test/fixtures
+CHANGELOG.md

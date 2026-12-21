@@ -1,594 +1,342 @@
 # domain-info-fetcher
 
-[![Build](https://img.shields.io/github/actions/workflow/status/marcelbaklouti/domain-info-fetcher/release.yml)](https://github.com/marcelbaklouti/domain-info-fetcher/actions)
+[![CI](https://github.com/marcelbaklouti/domain-info-fetcher/actions/workflows/ci.yml/badge.svg)](https://github.com/marcelbaklouti/domain-info-fetcher/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/domain-info-fetcher.svg)](https://www.npmjs.com/package/domain-info-fetcher)
-[![GitHub release](https://img.shields.io/github/release/marcelbaklouti/domain-info-fetcher.svg)](https://github.com/marcelbaklouti/domain-info-fetcher/releases/latest)
 [![License](https://img.shields.io/github/license/marcelbaklouti/domain-info-fetcher.svg)](https://github.com/marcelbaklouti/domain-info-fetcher/blob/main/LICENCE)
-[![Known Vulnerabilities](https://snyk.io/test/github/marcelbaklouti/domain-info-fetcher/badge.svg)](https://snyk.io/test/github/marcelbaklouti/domain-info-fetcher)
-[![GitHub issues](https://img.shields.io/github/issues/marcelbaklouti/domain-info-fetcher.svg)](https://github.com/marcelbaklouti/domain-info-fetcher/issues)
 
-A comprehensive domain analysis tool for Node.js that provides detailed information about any domain or subdomain. Features rich WHOIS data (including registration dates, expiration monitoring, registrar details, and domain status), SSL/TLS certificate analysis, DNS records, and server information. The intuitive CLI with colorized output makes domain analysis accessible to everyone.
-
-## Table of Contents
-
-- [Features](#features)
-- [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Command Line Interface](#command-line-interface)
-- [API Documentation](#api-documentation)
-  - [Main Functions](#main-functions)
-  - [Helper Functions](#helper-functions)
-  - [TypeScript Interfaces](#typescript-interfaces)
-- [Advanced Usage](#advanced-usage)
-  - [Subdomain Support](#subdomain-support)
-  - [Custom Request Options](#custom-request-options)
-  - [Processing Multiple Domains](#processing-multiple-domains)
-  - [Working with WHOIS Data](#working-with-whois-data)
-- [Error Handling](#error-handling)
-- [Examples](#examples)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
-
-## Features
-
-- 📋 **Comprehensive WHOIS Information**:
-  - Registrar details with IANA IDs and URLs
-  - Registration, update, and expiration dates with expiry warnings
-  - Domain status codes with human-readable descriptions
-  - Registrant information (when available)
-  - Name servers and raw WHOIS data access
-- 🔒 SSL/TLS certificate data including validity and expiration
-- 🖥️ Server information and HTTP status codes
-- 🌐 Comprehensive DNS records (A, CNAME, MX, TXT, NS, SOA)
-- 🧩 Intelligent subdomain support with automatic root domain recognition
-- 💻 Feature-rich CLI with colorized, structured output
-- 🏗️ Full TypeScript support with detailed typings
-- 🔄 Promise-based API for easy async/await usage
-- 🚀 Simple, lightweight with minimal dependencies
-- 📋 PEM-encoded certificates for direct use in other applications
-- 🔍 Detailed error messages with helpful troubleshooting suggestions
-- 🛡️ Robust error handling with specific error types
-
-## Installation
-
-Install with your preferred package manager:
+Give it a domain name. It tells you how healthy and secure that domain is, in plain words, and what
+to fix.
 
 ```bash
-# npm
+npx domain-info-fetcher example.com
+```
+
+![Report for a single domain](docs/images/report.png)
+
+_Screenshots show the tool running against a local demo environment (`example.test`)._
+
+## What it checks
+
+| Check            | What you learn                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| **Certificate**  | Who issued it, when it expires, whether browsers trust it, whether it fits the domain       |
+| **TLS**          | Which TLS versions are on, which cipher is used, whether old insecure versions are still on |
+| **Post-quantum** | Whether the connection is safe against future quantum computers, with steps to fix it       |
+| **HTTP**         | Status code, redirects, HTTP to HTTPS redirect, security headers such as HSTS and CSP       |
+| **DNS**          | A, AAAA, CNAME, MX, TXT, NS, SOA, CAA and HTTPS records, DNSSEC                             |
+| **Email**        | SPF, DMARC, DKIM and MTA-STS, the settings that stop others from sending mail in your name  |
+| **Registration** | Registrar, creation and expiry date, status (RDAP, with WHOIS as fallback)                  |
+
+Every problem becomes a **finding** with a severity and a recommendation. All findings together
+give a **score** from 0 to 100 and a **grade** from A to F.
+
+```mermaid
+flowchart LR
+    D([Domain name]) --> T[TLS and certificate]
+    D --> H[HTTP]
+    D --> N[DNS]
+    D --> E[Email]
+    D --> R[Registration]
+    T --> P[Post-quantum assessment]
+    N --> P
+    T & H & N & E & R & P --> F[Findings]
+    F --> S([Score and grade])
+```
+
+All checks run at the same time. If one check fails, you still get the results of the others.
+
+## Install
+
+You need Node.js 22.13 or newer.
+
+```bash
 npm install domain-info-fetcher
-
-# yarn
-yarn add domain-info-fetcher
-
-# pnpm
-pnpm add domain-info-fetcher
 ```
 
-## Quick Start
-
-```typescript
-import { fetchDomainInfo } from "domain-info-fetcher";
-
-// Async/Await syntax
-async function checkDomain() {
-  try {
-    const info = await fetchDomainInfo("example.com");
-
-    // Check SSL certificate validity
-    console.log(`SSL Valid: ${info.sslData.valid ? "Yes" : "No"}`);
-    console.log(
-      `Expires: ${new Date(info.sslData.validTo).toLocaleDateString()}`
-    );
-
-    // Display server & HTTP info
-    console.log(`Server: ${info.serverData || "Unknown"}`);
-    console.log(`HTTP Status: ${info.httpStatus}`);
-
-    // Show IP addresses
-    console.log(`IP Addresses: ${info.dnsData?.A.join(", ")}`);
-
-    // Show WHOIS information (v2.3.0+)
-    if (info.whoisData) {
-      console.log(`Registrar: ${info.whoisData.registrar || "Unknown"}`);
-      console.log(
-        `Creation Date: ${
-          info.whoisData.creationDate
-            ? new Date(info.whoisData.creationDate).toLocaleDateString()
-            : "Unknown"
-        }`
-      );
-      console.log(
-        `Expiration Date: ${
-          info.whoisData.expirationDate
-            ? new Date(info.whoisData.expirationDate).toLocaleDateString()
-            : "Unknown"
-        }`
-      );
-
-      // Check domain status codes
-      if (info.whoisData.statusCodes && info.whoisData.statusCodes.length > 0) {
-        console.log("Domain Status Codes:");
-        info.whoisData.statusCodes.forEach((status) =>
-          console.log(`- ${status}`)
-        );
-      }
-    }
-  } catch (error) {
-    console.error("Error:", error.message);
-  }
-}
-
-checkDomain();
-```
-
-## Command Line Interface
-
-The package includes a feature-rich CLI for quick domain analysis from the terminal, with colorized output for better readability:
+Or run it once without installing:
 
 ```bash
-# Install globally
-npm install -g domain-info-fetcher
+npx domain-info-fetcher example.com
+```
 
-# Run a quick domain check
+## Use it on the command line
+
+```bash
+# Full report
 domain-info-fetcher example.com
 
-# Check a subdomain
-domain-info-fetcher blog.example.com
+# Only what you care about
+domain-info-fetcher example.com --only tls
+domain-info-fetcher example.com --only dns,email
 
-# Set request timeout and get JSON output
-domain-info-fetcher example.com --timeout 5000 --json
+# Several domains, as a summary table
+domain-info-fetcher example.com example.org example.net
+
+# Domains from a file (one per line, lines starting with # are ignored)
+domain-info-fetcher --file domains.txt
+
+# Save a report
+domain-info-fetcher example.com --format markdown --out report.md
+domain-info-fetcher --file domains.txt --format csv --out report.csv
+
+# Machine readable
+domain-info-fetcher example.com --json | jq '.tls.certificate.daysRemaining'
 ```
 
-### CLI Output
+### Monitoring and CI
 
-The CLI provides a comprehensive, color-coded output with sections for:
+The command can fail on purpose, so a cron job or pipeline notices problems for you.
 
-- 🔒 **SSL Certificate**: Validity, issuer, expiration dates, and PEM availability
-- 🖥️ **Server Information**: Server software and HTTP status codes
-- 🌐 **DNS Records**: A, CNAME, MX, TXT, and NS records with formatted display
-- 📋 **WHOIS Information**:
-  - Registrar details and IANA IDs
-  - ⏰ Important dates (creation, update, expiration) with color-coded warnings
-  - 👤 Registrant information (when not privacy-protected)
-  - 🔒 Domain status codes with human-readable descriptions
-  - 🌐 Name servers
-  - Sample of the raw WHOIS data with tip for viewing full data
-
-### CLI Options (v3.0)
-
-| Option              | Description                                                 |
-| ------------------- | ----------------------------------------------------------- |
-| `--timeout <ms>`    | Set request timeout in milliseconds (default: 10000)        |
-| `--format <fmt>`    | Output format: `json`, `csv`, or `table` (default: `table`) |
-| `--out <file>`      | Write output to file (JSON/CSV/table text)                  |
-| `--file <path>`     | Read domains from file (one per line)                       |
-| `--concurrency <n>` | Concurrent lookups with `--file` (default: 5)               |
-| `--include <parts>` | Only include sections: `ssl,server,dns,http,whois`          |
-| `--exclude <parts>` | Exclude sections (takes precedence over include)            |
-| `--json`            | Shortcut for `--format json`                                |
-| `--help`            | Show help information                                       |
-
-## API Documentation
-
-### Main Functions
-
-#### `fetchDomainInfo(domain: string, options?: RequestOptions): Promise<DomainInfo | undefined>`
-
-Fetches comprehensive information about a domain including SSL/TLS certificate, server details, DNS records, and HTTP status.
-
-**Parameters:**
-
-- `domain`: The domain to analyze (e.g., "example.com" or "blog.example.com")
-- `options`: Optional [request configuration](#request-options)
-
-**Returns:** A Promise resolving to a [DomainInfo](#domaininfo) object or undefined if an error occurs.
-
-### Helper Functions
-
-#### `extractSubdomain(domain: string): string | null`
-
-Extracts the subdomain part from a given domain.
-
-```typescript
-const subdomain = extractSubdomain("blog.example.com"); // Returns "blog"
-const none = extractSubdomain("example.com"); // Returns null
+```bash
+domain-info-fetcher --file domains.txt --cert-days 21 --fail-on high
 ```
 
-#### `getRootDomain(domain: string): string`
+![Monitoring several domains](docs/images/monitoring.png)
 
-Extracts the root domain from a given domain that may include a subdomain.
+| Option                 | The command exits with code 2 when ...                          |
+| ---------------------- | --------------------------------------------------------------- |
+| `--cert-days <n>`      | a certificate expires within `n` days                           |
+| `--domain-days <n>`    | a domain registration expires within `n` days                   |
+| `--fail-on <severity>` | a finding has this severity or higher (`info` up to `critical`) |
+| `--min-score <n>`      | the score is below `n`                                          |
 
-```typescript
-const root = getRootDomain("blog.example.com"); // Returns "example.com"
-const same = getRootDomain("example.com"); // Returns "example.com"
+| Exit code | Meaning                                  |
+| --------- | ---------------------------------------- |
+| 0         | Everything was checked, no threshold hit |
+| 1         | At least one domain could not be checked |
+| 2         | A threshold was violated                 |
+| 64        | The command line was invalid             |
+
+Example for GitHub Actions:
+
+```yaml
+- name: Check our domains
+  run: npx domain-info-fetcher --file domains.txt --cert-days 21 --fail-on high --quiet
 ```
 
-### TypeScript Interfaces
+### All options
 
-#### DomainInfo
+| Option                          | What it does                                                            |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `--only <list>`                 | Run only these checks: `tls`, `http`, `dns`, `email`, `registration`    |
+| `--skip <list>`                 | Run everything except these checks                                      |
+| `--quick`                       | Faster: no TLS version probes, no registration lookup                   |
+| `--no-protocol-probe`           | Do not test which TLS versions the server accepts                       |
+| `--no-pq-probe`                 | Do not test post-quantum key exchange                                   |
+| `-f, --file <path>`             | Read domains from a file, `-` reads from stdin                          |
+| `-c, --concurrency <n>`         | Domains checked in parallel (default 5)                                 |
+| `--format <name>`               | `table`, `json`, `ndjson`, `csv`, `markdown` or `sarif`                 |
+| `--json`                        | Short for `--format json`                                               |
+| `-o, --out <path>`              | Write the report to a file                                              |
+| `--details`                     | Full report per domain when several domains are checked                 |
+| `--raw`                         | Include certificate PEM and raw registration data                       |
+| `-q, --quiet`                   | No progress output                                                      |
+| `--no-color`                    | Plain text (the `NO_COLOR` variable works too)                          |
+| `--timeout <ms>`                | Timeout per network operation (default 10000)                           |
+| `--retries <n>`                 | Retries for temporary failures (default 1)                              |
+| `--dns-server <ip>`             | DNS server to use, repeatable                                           |
+| `--resolve-to <ip>`             | Connect to this IP instead of the DNS result, to test a server directly |
+| `--port <n>`, `--http-port <n>` | HTTPS port (default 443) and HTTP port (default 80)                     |
+| `--ca <file>`                   | Extra trusted CA certificate for internal certificate authorities       |
+| `--registration-source <name>`  | `auto`, `rdap` or `whois`                                               |
+| `--whois-server <host>`         | WHOIS server to query                                                   |
+| `--dkim-selector <name>`        | DKIM selector to look up, repeatable                                    |
 
-The main interface returned by `fetchDomainInfo`:
+The report goes to stdout, progress and messages go to stderr.
 
-```typescript
+## Use it in code
+
+```ts
+import { fetchDomainInfo } from 'domain-info-fetcher';
+
+const info = await fetchDomainInfo('example.com');
+
+console.log(info.score); // { value: 87, grade: 'B' }
+console.log(info.tls?.certificate.daysRemaining); // 73
+console.log(info.postQuantum?.status); // 'vulnerable' | 'partial' | 'safe' | 'unknown'
+
+for (const finding of info.findings) {
+  console.log(finding.severity, finding.title, finding.recommendation);
+}
+```
+
+It works the same with `require`:
+
+```js
+const { fetchDomainInfo } = require('domain-info-fetcher');
+```
+
+### The functions you will use most
+
+| Function                                     | Returns                                                     |
+| -------------------------------------------- | ----------------------------------------------------------- |
+| `fetchDomainInfo(domain, options?)`          | Everything about one domain                                 |
+| `fetchMultipleDomainInfo(domains, options?)` | Results for many domains plus a summary                     |
+| `checkCertificate(domain, options?)`         | Only TLS and certificate data, the fastest check            |
+| `checkPostQuantum(domain, options?)`         | Only the post-quantum assessment                            |
+| `formatReport(result, format?, options?)`    | A report as text: table, JSON, NDJSON, CSV, Markdown, SARIF |
+| `parseDomain(input)`                         | A cleaned domain name with its registrable domain           |
+
+You can pass a domain in any common form: `example.com`, `https://www.example.com/page`,
+`EXAMPLE.com:443` or `müller.de`.
+
+### Many domains at once
+
+```ts
+import { fetchMultipleDomainInfo, formatReport } from 'domain-info-fetcher';
+
+const report = await fetchMultipleDomainInfo(['example.com', 'example.org'], {
+  concurrency: 10,
+  onProgress: ({ completed, total, domain }) => console.log(`${completed}/${total} ${domain}`),
+});
+
+console.log(report.summary); // { total, succeeded, failed, averageScore, findingsBySeverity, durationMs }
+console.log(formatReport(report, 'markdown'));
+```
+
+One broken domain never stops the others. Each entry in `report.results` is either
+`{ ok: true, info }` or `{ ok: false, error }`.
+
+### Certificate expiry check
+
+```ts
+import { checkCertificate } from 'domain-info-fetcher';
+
+const { certificate, trusted } = await checkCertificate('example.com');
+if (!trusted || certificate.daysRemaining < 21) {
+  console.warn(`Renew the certificate for ${certificate.commonName}`);
+}
+```
+
+### What you get back
+
+```ts
 interface DomainInfo {
-  // SSL/TLS certificate data
-  sslData: {
-    subject: { [key: string]: string | string[] };
-    issuer: { [key: string]: string | string[] };
-    valid: boolean;
-    validFrom: number; // Timestamp
-    validTo: number; // Timestamp
-    // PEM-encoded certificates (available since v2.1.0)
-    certificate?: string; // PEM-encoded server certificate
-    intermediateCertificate?: string; // PEM-encoded intermediate certificate
-    rootCertificate?: string; // PEM-encoded root certificate
-    // Human-readable details (available since v2.1.0)
-    details?: {
-      subject: string; // Formatted subject name
-      issuer: string; // Formatted issuer name (prioritizes Organization name over Common Name)
-      validFrom: Date; // Validity start date as Date object
-      validTo: Date; // Validity end date as Date object
-    };
-  };
-
-  // Server software (if available)
-  serverData: string | undefined;
-
-  // DNS records
-  dnsData:
-    | {
-        A: string[]; // IP addresses
-        CNAME: string | null;
-        TXT: string[];
-        MX: Array<{ exchange: string; priority: number }>;
-        NS: string[];
-        SOA: dns.SoaRecord | null;
-      }
-    | undefined;
-
-  // HTTP status code
-  httpStatus: number | undefined;
-
-  // WHOIS data (available since v2.3.0)
-  whoisData?: {
-    // Registration information
-    registrar?: string;
-    registrarUrl?: string;
-    registrarIanaId?: string;
-
-    // Dates
-    creationDate?: Date;
-    updatedDate?: Date;
-    expirationDate?: Date;
-
-    // Contact information (redacted in many cases due to privacy)
-    registrant?: {
-      organization?: string;
-      country?: string;
-      email?: string;
-    };
-
-    // Status codes
-    statusCodes?: string[];
-
-    // Name servers
-    nameServers?: string[];
-
-    // Raw WHOIS response
-    rawText: string;
-  };
+  domain: DomainName; // cleaned name, registrable domain, subdomain
+  tls: TlsInfo | null; // protocol, cipher, certificate, chain, supported TLS versions
+  http: HttpInfo | null; // status, redirects, headers, security headers
+  dns: DnsInfo | null; // records, CAA, HTTPS record, DNSSEC
+  email: EmailInfo | null; // MX, SPF, DMARC, DKIM, MTA-STS
+  registration: RegistrationInfo | null; // registrar, dates, status
+  postQuantum: PostQuantumAssessment | null; // status, notices, migration steps
+  findings: Finding[]; // sorted by severity
+  score: { value: number; grade: 'A' | 'B' | 'C' | 'D' | 'F' };
+  errors: SectionError[]; // checks that could not run
+  fetchedAt: string;
+  durationMs: number;
 }
 ```
 
-#### RequestOptions
+A check that was not requested or could not run is `null`. Failed checks are listed in `errors`.
+`fetchDomainInfo` only throws for invalid input or when you abort it. All dates are ISO strings, so
+the result can be stored as JSON as it is. Full type definitions ship with the package.
 
-Options for configuring the fetch request:
+### Options
 
-```typescript
-interface RequestOptions {
-  /** Timeout in milliseconds (default: 10000) */
-  timeout?: number;
-  /** Custom headers to include in HTTP requests */
-  headers?: Record<string, string>;
-  /** Whether to follow redirects (default: true) */
-  followRedirects?: boolean;
-  /** Maximum number of redirects to follow (default: 5) */
-  maxRedirects?: number;
+| Option               | Default      | What it does                                                              |
+| -------------------- | ------------ | ------------------------------------------------------------------------- |
+| `sections`           | all          | Which checks run: `'tls'`, `'http'`, `'dns'`, `'email'`, `'registration'` |
+| `timeout`            | `10000`      | Milliseconds per network operation                                        |
+| `retries`            | `1`          | Retries for temporary failures, with growing pauses                       |
+| `signal`             |              | An `AbortSignal` to cancel the lookup                                     |
+| `headers`            |              | Extra HTTP request headers                                                |
+| `followRedirects`    | `true`       | Follow HTTP redirects, up to `maxRedirects` (default 5)                   |
+| `dnsServers`         | system       | DNS servers to ask, for example `['1.1.1.1']`                             |
+| `resolveTo`          |              | Connect to this IP address instead of the DNS result                      |
+| `ports`              | 443 and 80   | `{ https, http }`                                                         |
+| `ca`                 |              | Extra trusted CA certificates in PEM format                               |
+| `probeProtocols`     | `true`       | Test which TLS versions the server accepts                                |
+| `probePostQuantum`   | `true`       | Test post-quantum key exchange                                            |
+| `dkimSelectors`      | common names | DKIM selectors to look up                                                 |
+| `registrationSource` | `'auto'`     | `'auto'` (RDAP, then WHOIS), `'rdap'` or `'whois'`                        |
+| `cache`              | `true`       | Cache registration data for `cacheTtl` milliseconds (default one hour)    |
+| `includeRaw`         | `false`      | Add certificate PEMs and raw RDAP or WHOIS data                           |
+
+`fetchMultipleDomainInfo` additionally accepts `concurrency` (default 5) and `onProgress`.
+
+## Post-quantum notice
+
+Quantum computers will be able to break the encryption that protects most websites today. An
+attacker can already record traffic now and decrypt it later. `domain-info-fetcher` tells you if a
+domain is exposed to that, and prints the steps to fix it.
+
+![Post-quantum check](docs/images/post-quantum.png)
+
+| Status       | Meaning                                                                                                                             |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `vulnerable` | The key exchange is classical only. Recorded traffic can be decrypted later.                                                        |
+| `partial`    | The key exchange is post-quantum (hybrid ML-KEM). Certificates are still classical. This is the best state on the public web today. |
+| `safe`       | Key exchange and certificates are post-quantum.                                                                                     |
+| `unknown`    | The check could not run on this Node.js version.                                                                                    |
+
+When something is not post-quantum secure you get a notice in the CLI report, in
+`info.postQuantum.notices` and in `info.findings`. Each notice contains the migration steps.
+
+```ts
+import { checkPostQuantum } from 'domain-info-fetcher';
+
+const assessment = await checkPostQuantum('example.com');
+for (const notice of assessment.notices) {
+  console.log(notice.title);
+  notice.migration.forEach((step) => console.log(' -', step));
 }
 ```
 
-## Advanced Usage
+The short version of the migration:
 
-### Subdomain Support
+1. Enable TLS 1.3.
+2. Run TLS software with ML-KEM support (OpenSSL 3.5+, BoringSSL, AWS-LC, Go 1.24+), or enable
+   post-quantum at your CDN.
+3. Offer the hybrid group `X25519MLKEM768` first, keep `X25519` as fallback.
+4. Run the check again.
 
-The package intelligently handles subdomains such as `blog.example.com`:
+Server configurations and details: **[Post-quantum migration guide](docs/post-quantum-migration.md)**.
 
-```typescript
-import {
-  fetchDomainInfo,
-  extractSubdomain,
-  getRootDomain,
-} from "domain-info-fetcher";
+The post-quantum check needs Node.js 22.20 or newer (OpenSSL 3.5). On older versions the status is
+`unknown`.
 
-async function analyzeSubdomain() {
-  const domain = "blog.example.com";
-  const subdomain = extractSubdomain(domain); // Returns "blog"
-  const rootDomain = getRootDomain(domain); // Returns "example.com"
+## How the score works
 
-  const info = await fetchDomainInfo(domain);
+Every domain starts at 100 points. Each finding subtracts points:
 
-  // For subdomains:
-  // - A and CNAME records are fetched for the subdomain
-  // - MX, TXT, NS, and SOA records are fetched from the root domain
-  console.log(`Subdomain A Records: ${info.dnsData?.A.join(", ")}`);
-  console.log(
-    `Root Domain MX Records: ${info.dnsData?.MX.length} records found`
-  );
-}
-```
+| Severity   | Points | Example                                                 |
+| ---------- | ------ | ------------------------------------------------------- |
+| `critical` | 40     | Certificate or domain registration expired              |
+| `high`     | 20     | Certificate not trusted, SPF allows every sender        |
+| `medium`   | 10     | No HSTS, no DMARC, key exchange not post-quantum secure |
+| `low`      | 3      | No CSP, no CAA record, no DNSSEC                        |
+| `info`     | 0      | No IPv6, certificates use classical signatures          |
 
-### Custom Request Options
+Grades: A from 90, B from 80, C from 65, D from 50, F below.
 
-Customize the request behavior with options:
+## Good to know
 
-```typescript
-import { fetchDomainInfo } from "domain-info-fetcher";
+- The tool only reads public information. It sends normal DNS queries, TLS handshakes and one HTTP
+  request per hop. A full check opens several short TLS connections to test versions and
+  post-quantum support. Use `--quick` or `--no-protocol-probe` to reduce that.
+- Cookies sent by the server are never included in the result.
+- Registration data of some country domains is limited or not public. RDAP and WHOIS servers
+  limit how often you may ask, so results are cached for one hour.
+- DKIM selectors cannot be listed. The tool tries common names. Pass your own with
+  `--dkim-selector` or `dkimSelectors`.
+- Only check domains you are allowed to check in bulk.
 
-const options = {
-  timeout: 5000, // 5 second timeout
-  headers: {
-    "User-Agent": "Custom UA", // Custom user agent
-  },
-  followRedirects: true, // Follow redirects
-  maxRedirects: 3, // Max redirects to follow
-};
+## Upgrading from 3.x
 
-const info = await fetchDomainInfo("example.com", options);
-```
+Version 4 renames result fields and no longer throws when a single check fails.
+See the **[upgrade guide](docs/upgrading-to-v4.md)**.
 
-### Batch Processing (v3.0)
-
-Process multiple domains from a file with concurrency limits and export:
+## Development
 
 ```bash
-domain-info-fetcher --file domains.txt --concurrency 10 --format csv --out results.csv
-```
-
-Sample `domains.txt`:
-
-```text
-# Comments allowed, blank lines ignored
-example.com
-github.com
-blog.example.com
-```
-
-### Working with WHOIS Data
-
-The package provides comprehensive WHOIS information for domains (added in v2.3.0):
-
-```typescript
-import { fetchDomainInfo, WhoisData } from "domain-info-fetcher";
-
-async function analyzeWhoisData() {
-  try {
-    const domain = "example.com";
-    const info = await fetchDomainInfo(domain);
-
-    if (info.whoisData) {
-      // Display key WHOIS data
-      console.log(`Domain: ${domain}`);
-      console.log(`Registrar: ${info.whoisData.registrar || "N/A"}`);
-      console.log(`Registrar URL: ${info.whoisData.registrarUrl || "N/A"}`);
-
-      if (info.whoisData.registrarIanaId) {
-        console.log(`Registrar IANA ID: ${info.whoisData.registrarIanaId}`);
-      }
-
-      // Format and display dates
-      if (info.whoisData.creationDate) {
-        console.log(
-          `Registration Date: ${info.whoisData.creationDate.toLocaleDateString()}`
-        );
-      }
-
-      if (info.whoisData.updatedDate) {
-        console.log(
-          `Last Updated: ${info.whoisData.updatedDate.toLocaleDateString()}`
-        );
-      }
-
-      if (info.whoisData.expirationDate) {
-        console.log(
-          `Expiration Date: ${info.whoisData.expirationDate.toLocaleDateString()}`
-        );
-
-        // Calculate days until expiration
-        const now = new Date();
-        const expiry = info.whoisData.expirationDate;
-        const daysRemaining = Math.ceil(
-          (expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
-        );
-
-        // Color code based on proximity to expiration
-        let status = "✅";
-        if (daysRemaining < 30) {
-          status = "⚠️ EXPIRING SOON";
-        } else if (daysRemaining < 0) {
-          status = "❌ EXPIRED";
-        }
-
-        console.log(`Days until expiration: ${daysRemaining} ${status}`);
-      }
-
-      // Display domain status codes
-      if (info.whoisData.statusCodes && info.whoisData.statusCodes.length > 0) {
-        console.log("\nDomain Status Codes:");
-        info.whoisData.statusCodes.forEach((status) => {
-          // Add helpful descriptions for common status codes
-          let description = "";
-          if (status.includes("clientTransferProhibited")) {
-            description = " (Transfer locked by registrar)";
-          } else if (status.includes("clientDeleteProhibited")) {
-            description = " (Deletion protected)";
-          } else if (status.includes("clientUpdateProhibited")) {
-            description = " (Updates restricted)";
-          }
-
-          console.log(`- ${status}${description}`);
-        });
-      }
-
-      // Display registrant information if available
-      if (info.whoisData.registrant) {
-        console.log("\nRegistrant Information:");
-
-        if (info.whoisData.registrant.organization) {
-          console.log(
-            `- Organization: ${info.whoisData.registrant.organization}`
-          );
-        }
-
-        if (info.whoisData.registrant.country) {
-          console.log(`- Country: ${info.whoisData.registrant.country}`);
-        }
-
-        if (info.whoisData.registrant.email) {
-          console.log(`- Email: ${info.whoisData.registrant.email}`);
-        }
-      }
-
-      // Display nameservers
-      if (info.whoisData.nameServers && info.whoisData.nameServers.length > 0) {
-        console.log("\nNameservers:");
-        info.whoisData.nameServers.forEach((ns) => console.log(`- ${ns}`));
-      }
-
-      // Access raw WHOIS text for custom parsing
-      if (info.whoisData.rawText) {
-        console.log("\nRaw WHOIS data excerpt:");
-        // Display first 5 lines
-        const excerpt = info.whoisData.rawText
-          .split("\n")
-          .filter((line) => line.trim() !== "")
-          .slice(0, 5)
-          .join("\n");
-        console.log(excerpt + "...");
-      }
-    } else {
-      console.log(`No WHOIS data available for ${domain}`);
-    }
-  } catch (error) {
-    console.error("Error:", error.message);
-  }
-}
-
-analyzeWhoisData();
-```
-
-The enhanced WHOIS data is particularly useful for:
-
-- Monitoring domain expiration dates with visual alerts
-- Verifying domain ownership information
-- Checking domain status codes with human-readable explanations
-- Retrieving detailed registrar information including IANA IDs
-- Identifying registration and update history
-- Analyzing domain transfer and security settings
-
-## Error Handling
-
-The package provides specific error messages for different failure scenarios with helpful suggestions for troubleshooting:
-
-```typescript
-import { fetchDomainInfo } from "domain-info-fetcher";
-
-try {
-  const info = await fetchDomainInfo("example.com");
-  // Process successful result
-} catch (error) {
-  // Handle specific errors
-  if (error.message.includes("Invalid domain name format")) {
-    console.error("Please provide a valid domain format (e.g., example.com)");
-  } else if (error.message.includes("Could not fetch SSL data")) {
-    console.error("SSL certificate issue or HTTPS not supported");
-    console.error(
-      "Try increasing the timeout or check if the domain supports HTTPS"
-    );
-  } else if (error.message.includes("Could not fetch DNS data")) {
-    console.error(
-      "DNS resolution failed - check domain spelling or DNS connectivity"
-    );
-  } else if (error.message.includes("Could not fetch WHOIS data")) {
-    console.error(
-      "WHOIS lookup failed - server may be unavailable or rate limiting"
-    );
-  } else if (error.message.includes("ETIMEDOUT")) {
-    console.error("Connection timed out - try increasing the timeout value");
-  } else {
-    console.error("Unknown error:", error.message);
-  }
-}
-```
-
-When using the CLI, detailed error suggestions are automatically provided:
-
-```
-❌ Error fetching domain information:
-   Could not fetch SSL data for domain invalid.site. Error code: ENOTFOUND
-
-Suggestion: Domain not found. This could be because:
-  - The domain doesn't exist or is misspelled
-  - Your DNS resolver can't resolve this domain
-  - Check for typos in the domain name
-```
-
-## Examples
-
-The package includes ready-to-run examples:
-
-```bash
-# Clone the repository
-git clone https://github.com/marcelbaklouti/domain-info-fetcher.git
-cd domain-info-fetcher
-
-# Install dependencies
 npm install
-
-# Run examples
-npm run example          # Basic domain info
-npm run example:multi    # Multiple domains
-npm run example:subdomain # Subdomain analysis
-npm run example:certificate # Certificate extraction
-npm run example:whois    # WHOIS data analysis with detailed output
+npm test          # offline test suite against local TLS, DNS, WHOIS and RDAP servers
+npm run check     # types, lint, format, tests, build, package checks
+npm run cli -- example.com
 ```
 
-## Roadmap
-
-We have an ambitious roadmap for the future of domain-info-fetcher. The project is evolving to better serve both technical and non-technical users, with planned support for:
-
-### Upcoming Versions
-
-- ✅ **v2.3.0**: WHOIS data integration with comprehensive data extraction (Completed)
-- **v2.4.0**: Batch processing system for efficiently handling multiple domains
-- **v3.0.0**: Enhanced CLI and data export capabilities (JSON, CSV, tables)
-- **v3.1.0**: GitHub Pages web interface for non-technical users
-- **v3.2.0**: Dashboard support with specialized formatting and monitoring tools
-
-For detailed information about our development plans, implementation timeline, and how to contribute to specific features, please see our CHANGELOG and GitHub Issues.
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-Please make sure to update tests as appropriate and adhere to the existing coding style.
+Examples are in [`examples/`](examples). Changes are listed in the [changelog](CHANGELOG.md).
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+[MIT](LICENCE)
