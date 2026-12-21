@@ -62,7 +62,9 @@ describe('fetchDomainInfo', () => {
     expect(info.tls).toBeNull();
     expect(info.http).toBeNull();
     expect(info.dns).not.toBeNull();
-    expect(info.errors.map((error) => error.section).sort()).toEqual(['http', 'tls']);
+    expect(info.errors.map((error) => error.section).sort()).toEqual(['agent', 'http', 'tls']);
+    expect(info.agent).toBeNull();
+    expect(info.findings.map((finding) => finding.id)).not.toContain('http.unavailable');
     expect(info.findings[0]?.id).toBe('tls.unavailable');
   });
 

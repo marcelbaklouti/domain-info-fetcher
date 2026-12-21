@@ -1,3 +1,4 @@
+import { inspectAgentReadiness } from './agent/index.js';
 import { mapWithConcurrency, throwIfAborted, withRetry } from './async.js';
 import { auditDomain, calculateScore } from './audit.js';
 import { inspectDns } from './dns.js';
@@ -11,6 +12,7 @@ import { inspectRegistration } from './registration.js';
 import { inspectTls } from './tls.js';
 import {
   SEVERITIES,
+  type AgentReadinessInfo,
   type BatchOptions,
   type BatchReport,
   type BatchResult,
@@ -47,21 +49,61 @@ async function runSection<Result>(
   }
 }
 
+const FAILED_SECTION_FINDINGS: Record<
+  Exclude<Section, 'agent'>,
+  Pick<Finding, 'category' | 'severity' | 'title' | 'recommendation'>
+> = {
+  tls: {
+    category: 'tls',
+    severity: 'high',
+    title: 'HTTPS endpoint could not be inspected',
+    recommendation: 'Verify that the host serves HTTPS on the expected port and is reachable.',
+  },
+  http: {
+    category: 'http',
+    severity: 'medium',
+    title: 'HTTP response could not be inspected',
+    recommendation: 'Verify that the web server answers requests on the expected port.',
+  },
+  dns: {
+    category: 'dns',
+    severity: 'medium',
+    title: 'DNS records could not be queried',
+    recommendation: 'Verify that the DNS resolver is reachable and the zone answers queries.',
+  },
+  email: {
+    category: 'email',
+    severity: 'low',
+    title: 'Email security records could not be queried',
+    recommendation: 'Verify that the DNS resolver is reachable and run the check again.',
+  },
+  registration: {
+    category: 'registration',
+    severity: 'info',
+    title: 'Registration data could not be retrieved',
+    recommendation:
+      'Run the check again later. RDAP and WHOIS servers limit requests and some registries publish no data.',
+  },
+};
+
 function describeFailedSections(errors: readonly SectionError[]): Finding[] {
-  const tlsError = errors.find((error) => error.section === 'tls');
-  if (tlsError === undefined) {
-    return [];
+  const findings: Finding[] = [];
+  for (const error of errors) {
+    if (error.section === 'agent') {
+      continue;
+    }
+    const skipHttpBecauseTlsFailed =
+      error.section === 'http' && errors.some((other) => other.section === 'tls');
+    if (skipHttpBecauseTlsFailed) {
+      continue;
+    }
+    findings.push({
+      id: `${error.section}.unavailable`,
+      detail: error.message,
+      ...FAILED_SECTION_FINDINGS[error.section],
+    });
   }
-  return [
-    {
-      id: 'tls.unavailable',
-      category: 'tls',
-      severity: 'high',
-      title: 'HTTPS endpoint could not be inspected',
-      detail: tlsError.message,
-      recommendation: 'Verify that the host serves HTTPS on the expected port and is reachable.',
-    },
-  ];
+  return findings;
 }
 
 export async function fetchDomainInfo(
@@ -73,12 +115,13 @@ export async function fetchDomainInfo(
   const options = resolveOptions(fetchOptions);
   throwIfAborted(options.signal);
   const errors: SectionError[] = [];
-  const [tls, http, dns, email, registration] = await Promise.all([
+  const [tls, http, dns, email, registration, agent] = await Promise.all([
     runSection('tls', options, errors, () => inspectTls(domain.ascii, options)),
     runSection('http', options, errors, () => inspectHttp(domain.ascii, options)),
     runSection('dns', options, errors, () => inspectDns(domain, options)),
     runSection('email', options, errors, () => inspectEmail(domain, options)),
     runSection('registration', options, errors, () => inspectRegistration(domain, options)),
+    runSection('agent', options, errors, () => inspectAgentReadiness(domain, options)),
   ]);
   throwIfAborted(options.signal);
   const postQuantum = tls === null ? null : assessPostQuantum(tls, dns);
@@ -96,6 +139,7 @@ export async function fetchDomainInfo(
     email,
     registration,
     postQuantum,
+    agent,
     findings,
     score: calculateScore(findings),
     errors,
@@ -123,6 +167,21 @@ export async function checkCertificate(
     probePostQuantum: false,
     ...fetchOptions,
   });
+}
+
+export async function checkAgentReadiness(
+  domainInput: string,
+  fetchOptions?: FetchOptions
+): Promise<AgentReadinessInfo> {
+  const info = await fetchDomainInfo(domainInput, { ...fetchOptions, sections: ['agent'] });
+  if (info.agent === null) {
+    const agentError = info.errors.find((error) => error.section === 'agent');
+    throw new DomainInfoError(
+      (agentError?.code as DomainInfoError['code'] | undefined) ?? 'UNKNOWN',
+      agentError?.message ?? `Agent readiness check of ${domainInput} failed`
+    );
+  }
+  return info.agent;
 }
 
 export async function checkPostQuantum(

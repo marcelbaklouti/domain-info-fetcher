@@ -28,7 +28,8 @@ _Screenshots show the tool running against a local demo environment (`example.te
 | **Registration** | Registrar, creation and expiry date, status (RDAP, with WHOIS as fallback)                  |
 
 Every problem becomes a **finding** with a severity and a recommendation. All findings together
-give a **score** from 0 to 100 and a **grade** from A to F.
+give a **score** from 0 to 100 and a **grade** from A to F. Agent readiness gets its own
+**level** from 0 to 5.
 
 ```mermaid
 flowchart LR
@@ -37,10 +38,12 @@ flowchart LR
     D --> N[DNS]
     D --> E[Email]
     D --> R[Registration]
+    D --> A[Agent readiness]
     T --> P[Post-quantum assessment]
     N --> P
     T & H & N & E & R & P --> F[Findings]
     F --> S([Score and grade])
+    A --> L([Level 0 to 5])
 ```
 
 All checks run at the same time. If one check fails, you still get the results of the others.
@@ -82,6 +85,60 @@ domain-info-fetcher --file domains.txt --format csv --out report.csv
 # Machine readable
 domain-info-fetcher example.com --json | jq '.tls.certificate.daysRemaining'
 ```
+
+## One screen per check
+
+Run a single check with `--only`. Each one answers one question.
+
+### Is my certificate fine?
+
+```bash
+domain-info-fetcher example.com --only tls
+```
+
+![TLS and certificate check](docs/images/tls.png)
+
+### Does my site send the right security headers?
+
+```bash
+domain-info-fetcher example.com --only http
+```
+
+![HTTP check](docs/images/http.png)
+
+### Is my DNS set up well?
+
+```bash
+domain-info-fetcher example.com --only dns
+```
+
+![DNS check](docs/images/dns.png)
+
+### Can someone send email in my name?
+
+```bash
+domain-info-fetcher example.com --only email
+```
+
+![Email security check](docs/images/email.png)
+
+### When does my domain expire?
+
+```bash
+domain-info-fetcher example.com --only registration
+```
+
+![Registration check](docs/images/registration.png)
+
+### Is my site ready for AI agents?
+
+```bash
+domain-info-fetcher example.com --only agent
+```
+
+![Agent readiness check](docs/images/agent.png)
+
+More about this check: **[Agent readiness guide](docs/agent-readiness.md)**.
 
 ### Monitoring and CI
 
@@ -144,6 +201,10 @@ Example for GitHub Actions:
 
 The report goes to stdout, progress and messages go to stderr.
 
+A threshold needs its check: `--cert-days` together with `--skip tls` is rejected. When a check
+that you asked for cannot run, for example because the site is down, the command exits with code 1
+instead of reporting success.
+
 ## Use it in code
 
 ```ts
@@ -154,6 +215,7 @@ const info = await fetchDomainInfo('example.com');
 console.log(info.score); // { value: 87, grade: 'B' }
 console.log(info.tls?.certificate.daysRemaining); // 73
 console.log(info.postQuantum?.status); // 'vulnerable' | 'partial' | 'safe' | 'unknown'
+console.log(info.agent?.level, info.agent?.levelName); // 3 'Agent-Readable'
 
 for (const finding of info.findings) {
   console.log(finding.severity, finding.title, finding.recommendation);
@@ -219,6 +281,7 @@ interface DomainInfo {
   email: EmailInfo | null; // MX, SPF, DMARC, DKIM, MTA-STS
   registration: RegistrationInfo | null; // registrar, dates, status
   postQuantum: PostQuantumAssessment | null; // status, notices, migration steps
+  agent: AgentReadinessInfo | null; // level 0 to 5, checks, next steps
   findings: Finding[]; // sorted by severity
   score: { value: number; grade: 'A' | 'B' | 'C' | 'D' | 'F' };
   errors: SectionError[]; // checks that could not run
@@ -233,24 +296,24 @@ the result can be stored as JSON as it is. Full type definitions ship with the p
 
 ### Options
 
-| Option               | Default      | What it does                                                              |
-| -------------------- | ------------ | ------------------------------------------------------------------------- |
-| `sections`           | all          | Which checks run: `'tls'`, `'http'`, `'dns'`, `'email'`, `'registration'` |
-| `timeout`            | `10000`      | Milliseconds per network operation                                        |
-| `retries`            | `1`          | Retries for temporary failures, with growing pauses                       |
-| `signal`             |              | An `AbortSignal` to cancel the lookup                                     |
-| `headers`            |              | Extra HTTP request headers                                                |
-| `followRedirects`    | `true`       | Follow HTTP redirects, up to `maxRedirects` (default 5)                   |
-| `dnsServers`         | system       | DNS servers to ask, for example `['1.1.1.1']`                             |
-| `resolveTo`          |              | Connect to this IP address instead of the DNS result                      |
-| `ports`              | 443 and 80   | `{ https, http }`                                                         |
-| `ca`                 |              | Extra trusted CA certificates in PEM format                               |
-| `probeProtocols`     | `true`       | Test which TLS versions the server accepts                                |
-| `probePostQuantum`   | `true`       | Test post-quantum key exchange                                            |
-| `dkimSelectors`      | common names | DKIM selectors to look up                                                 |
-| `registrationSource` | `'auto'`     | `'auto'` (RDAP, then WHOIS), `'rdap'` or `'whois'`                        |
-| `cache`              | `true`       | Cache registration data for `cacheTtl` milliseconds (default one hour)    |
-| `includeRaw`         | `false`      | Add certificate PEMs and raw RDAP or WHOIS data                           |
+| Option               | Default      | What it does                                                                         |
+| -------------------- | ------------ | ------------------------------------------------------------------------------------ |
+| `sections`           | all          | Which checks run: `'tls'`, `'http'`, `'dns'`, `'email'`, `'registration'`, `'agent'` |
+| `timeout`            | `10000`      | Milliseconds per network operation                                                   |
+| `retries`            | `1`          | Retries for temporary failures, with growing pauses                                  |
+| `signal`             |              | An `AbortSignal` to cancel the lookup                                                |
+| `headers`            |              | Extra HTTP request headers                                                           |
+| `followRedirects`    | `true`       | Follow HTTP redirects, up to `maxRedirects` (default 5)                              |
+| `dnsServers`         | system       | DNS servers to ask, for example `['1.1.1.1']`                                        |
+| `resolveTo`          |              | Connect to this IP address instead of the DNS result                                 |
+| `ports`              | 443 and 80   | `{ https, http }`                                                                    |
+| `ca`                 |              | Extra trusted CA certificates in PEM format                                          |
+| `probeProtocols`     | `true`       | Test which TLS versions the server accepts                                           |
+| `probePostQuantum`   | `true`       | Test post-quantum key exchange                                                       |
+| `dkimSelectors`      | common names | DKIM selectors to look up                                                            |
+| `registrationSource` | `'auto'`     | `'auto'` (RDAP, then WHOIS), `'rdap'` or `'whois'`                                   |
+| `cache`              | `true`       | Cache registration data for `cacheTtl` milliseconds (default one hour)               |
+| `includeRaw`         | `false`      | Add certificate PEMs and raw RDAP or WHOIS data                                      |
 
 `fetchMultipleDomainInfo` additionally accepts `concurrency` (default 5) and `onProgress`.
 
@@ -295,6 +358,38 @@ Server configurations and details: **[Post-quantum migration guide](docs/post-qu
 The post-quantum check needs Node.js 22.20 or newer (OpenSSL 3.5). On older versions the status is
 `unknown`.
 
+## Agent readiness
+
+AI agents search, read and buy for people. They need signals that a normal visitor never sees:
+which crawlers are welcome, whether pages are available as Markdown, which APIs and MCP servers
+exist and how to sign in. `domain-info-fetcher` runs 25 checks in five groups and tells you the
+level your site has reached and what to add for the next one.
+
+```mermaid
+flowchart LR
+    L0["0 Not Ready"] --> L1["1 Basic Web Presence"] --> L2["2 Bot-Aware"] --> L3["3 Agent-Readable"] --> L4["4 Agent-Integrated"] --> L5["5 Agent-Native"]
+```
+
+| Group                       | Checks                                                                                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discoverability             | robots.txt, sitemap, Link headers, DNS for AI Discovery                                                                                                       |
+| Content accessibility       | Markdown negotiation, llms.txt, search for agents                                                                                                             |
+| Bot access control          | AI bot rules, Content Signals, Web Bot Auth                                                                                                                   |
+| API, auth and MCP discovery | MCP Server Card, A2A Agent Card, Agent Skills, WebMCP, API catalog, OAuth discovery, OAuth protected resource, Auth.md, ARD manifest, Personal Agent Protocol |
+| Commerce                    | x402, MPP, UCP, ACP, AP2                                                                                                                                      |
+
+```ts
+import { checkAgentReadiness } from 'domain-info-fetcher';
+
+const agent = await checkAgentReadiness('example.com');
+console.log(`Level ${agent.level}: ${agent.levelName}`);
+console.log(agent.nextLevel?.requirements);
+```
+
+The level does not change the security score. The checks and level rules follow
+[isitagentready.com](https://isitagentready.com/), so results are comparable. Details and all
+pass criteria: **[Agent readiness guide](docs/agent-readiness.md)**.
+
 ## How the score works
 
 Every domain starts at 100 points. Each finding subtracts points:
@@ -309,12 +404,21 @@ Every domain starts at 100 points. Each finding subtracts points:
 
 Grades: A from 90, B from 80, C from 65, D from 50, F below.
 
+A check that could not run also becomes a finding, so a site that is down never gets a better score
+than a site that works. Expiry warnings for certificates follow the lifetime of the certificate:
+90-day certificates warn 30 days before the end, short-lived certificates later.
+
 ## Good to know
 
 - The tool only reads public information. It sends normal DNS queries, TLS handshakes and one HTTP
   request per hop. A full check opens several short TLS connections to test versions and
   post-quantum support. Use `--quick` or `--no-protocol-probe` to reduce that.
-- Cookies sent by the server are never included in the result.
+- The agent readiness check adds about 30 GET requests. `--quick` or `--skip agent` leaves it out.
+- Cookies sent by the server are never included in the result. Custom request headers are not
+  forwarded when a redirect leads to another site.
+- Text from remote servers is cleaned of terminal control characters before it is printed.
+- If you run the library on a server for other people, be aware that it follows redirects and
+  WHOIS referrals to hosts named by the checked domain.
 - Registration data of some country domains is limited or not public. RDAP and WHOIS servers
   limit how often you may ask, so results are cached for one hour.
 - DKIM selectors cannot be listed. The tool tries common names. Pass your own with

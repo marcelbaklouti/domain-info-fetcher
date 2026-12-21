@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import * as tls from 'node:tls';
 import { POST_QUANTUM_KEY_EXCHANGE_GROUPS, symmetricKeyBitsFromCipher } from './algorithms.js';
 import { describeCertificate } from './certificate.js';
@@ -91,49 +92,87 @@ function readKeyExchange(socket: tls.TLSSocket): KeyExchangeInfo | null {
   return { type, name: name ?? null, size: size ?? null };
 }
 
-function isHandshakeRejection(error: unknown): boolean {
-  const code = readErrorCode(error);
-  return (
-    code !== null && (code.startsWith('ERR_SSL') || code === 'EPROTO' || code === 'ECONNRESET')
-  );
-}
+type HandshakeOutcome = 'accepted' | 'rejected' | 'reset' | 'failed';
 
-async function probeProtocol(
+const RESET_RETRY_DELAY = 250;
+
+async function attemptHandshake(
   host: string,
   options: ResolvedOptions,
-  version: TlsProtocolVersion
-): Promise<boolean | null> {
-  const legacy = version === 'TLSv1' || version === 'TLSv1.1';
+  overrides: tls.ConnectionOptions
+): Promise<HandshakeOutcome> {
   try {
-    const socket = await openTlsSocket({
-      host,
-      options,
-      overrides: {
-        minVersion: version,
-        maxVersion: version,
-        ...(legacy ? { ciphers: LEGACY_PROTOCOL_CIPHERS } : {}),
-      },
-    });
+    const socket = await openTlsSocket({ host, options, overrides });
     socket.destroy();
-    return true;
+    return 'accepted';
   } catch (error) {
-    return isHandshakeRejection(error) ? false : null;
+    if (options.signal?.aborted === true) {
+      throw toDomainInfoError(error, 'The operation was aborted');
+    }
+    const code = readErrorCode(error);
+    if (code === 'ECONNRESET') {
+      return 'reset';
+    }
+    return code !== null && (code.startsWith('ERR_SSL') || code === 'EPROTO')
+      ? 'rejected'
+      : 'failed';
   }
+}
+
+async function probeHandshake(
+  host: string,
+  options: ResolvedOptions,
+  overrides: tls.ConnectionOptions
+): Promise<boolean | null> {
+  const firstOutcome = await attemptHandshake(host, options, overrides);
+  if (firstOutcome === 'accepted') {
+    return true;
+  }
+  if (firstOutcome === 'rejected') {
+    return false;
+  }
+  if (firstOutcome === 'failed') {
+    return null;
+  }
+  await delay(RESET_RETRY_DELAY);
+  const secondOutcome = await attemptHandshake(host, options, overrides);
+  if (secondOutcome === 'accepted') {
+    return true;
+  }
+  if (secondOutcome === 'rejected') {
+    return false;
+  }
+  if (secondOutcome === 'failed') {
+    return null;
+  }
+  const controlOutcome = await attemptHandshake(host, options, {});
+  return controlOutcome === 'accepted' ? false : null;
 }
 
 async function probeProtocols(
   host: string,
-  options: ResolvedOptions
+  options: ResolvedOptions,
+  negotiatedProtocol: string | null
 ): Promise<Record<TlsProtocolVersion, boolean | null>> {
-  const outcomes = await Promise.all(
-    TLS_PROTOCOL_VERSIONS.map((version) => probeProtocol(host, options, version))
-  );
-  return {
-    TLSv1: outcomes[0] ?? null,
-    'TLSv1.1': outcomes[1] ?? null,
-    'TLSv1.2': outcomes[2] ?? null,
-    'TLSv1.3': outcomes[3] ?? null,
+  const outcomes: Record<TlsProtocolVersion, boolean | null> = {
+    TLSv1: null,
+    'TLSv1.1': null,
+    'TLSv1.2': null,
+    'TLSv1.3': null,
   };
+  for (const version of TLS_PROTOCOL_VERSIONS) {
+    if (version === negotiatedProtocol) {
+      outcomes[version] = true;
+      continue;
+    }
+    const legacy = version === 'TLSv1' || version === 'TLSv1.1';
+    outcomes[version] = await probeHandshake(host, options, {
+      minVersion: version,
+      maxVersion: version,
+      ...(legacy ? { ciphers: LEGACY_PROTOCOL_CIPHERS } : {}),
+    });
+  }
+  return outcomes;
 }
 
 let cachedRuntimeGroups: string[] | undefined;
@@ -150,22 +189,12 @@ export function listRuntimePostQuantumGroups(): string[] {
   return [...cachedRuntimeGroups];
 }
 
-async function probeKeyExchangeGroups(
+function probeKeyExchangeGroups(
   host: string,
   options: ResolvedOptions,
   groups: readonly string[]
 ): Promise<boolean | null> {
-  try {
-    const socket = await openTlsSocket({
-      host,
-      options,
-      overrides: { minVersion: 'TLSv1.3', ecdhCurve: groups.join(':') },
-    });
-    socket.destroy();
-    return true;
-  } catch (error) {
-    return isHandshakeRejection(error) ? false : null;
-  }
+  return probeHandshake(host, options, { minVersion: 'TLSv1.3', ecdhCurve: groups.join(':') });
 }
 
 async function probePostQuantum(host: string, options: ResolvedOptions): Promise<PostQuantumProbe> {
@@ -193,17 +222,23 @@ async function probePostQuantum(host: string, options: ResolvedOptions): Promise
     return { tested: true, supportedGroups: [], reason: null };
   }
   const anyOtherOutcome = await probeKeyExchangeGroups(host, options, otherGroups);
-  if (anyOtherOutcome !== true) {
+  if (anyOtherOutcome === null) {
+    return {
+      tested: false,
+      supportedGroups: [],
+      reason: 'The post-quantum probe connection failed before the handshake completed.',
+    };
+  }
+  if (!anyOtherOutcome) {
     return { tested: true, supportedGroups: [], reason: null };
   }
-  const individualOutcomes = await Promise.all(
-    otherGroups.map((group) => probeKeyExchangeGroups(host, options, [group]))
-  );
-  return {
-    tested: true,
-    supportedGroups: otherGroups.filter((_group, index) => individualOutcomes[index] === true),
-    reason: null,
-  };
+  const supportedGroups: string[] = [];
+  for (const group of otherGroups) {
+    if ((await probeKeyExchangeGroups(host, options, [group])) === true) {
+      supportedGroups.push(group);
+    }
+  }
+  return { tested: true, supportedGroups, reason: null };
 }
 
 export async function inspectTls(host: string, options: ResolvedOptions): Promise<TlsInfo> {
@@ -226,7 +261,7 @@ export async function inspectTls(host: string, options: ResolvedOptions): Promis
     const hostnameError = tls.checkServerIdentity(host, socket.getPeerCertificate());
     const tlsThirteenNegotiated = protocol === 'TLSv1.3';
     const [supportedProtocols, postQuantumProbe] = await Promise.all([
-      options.probeProtocols ? probeProtocols(host, options) : Promise.resolve(null),
+      options.probeProtocols ? probeProtocols(host, options, protocol) : Promise.resolve(null),
       !options.probePostQuantum
         ? Promise.resolve<PostQuantumProbe>({
             tested: false,
@@ -250,7 +285,13 @@ export async function inspectTls(host: string, options: ResolvedOptions): Promis
       keyExchange:
         readKeyExchange(socket) ??
         (tlsThirteenNegotiated && postQuantumProbe.supportedGroups[0] !== undefined
-          ? { type: 'ML-KEM hybrid', name: postQuantumProbe.supportedGroups[0], size: null }
+          ? {
+              type: /^MLKEM/i.test(postQuantumProbe.supportedGroups[0])
+                ? 'ML-KEM'
+                : 'ML-KEM hybrid',
+              name: postQuantumProbe.supportedGroups[0],
+              size: null,
+            }
           : null),
       alpnProtocol: typeof socket.alpnProtocol === 'string' ? socket.alpnProtocol : null,
       trusted: socket.authorized,

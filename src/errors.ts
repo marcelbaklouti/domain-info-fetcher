@@ -8,6 +8,7 @@ export type DomainInfoErrorCode =
   | 'DNS_FAILED'
   | 'PROTOCOL_ERROR'
   | 'UNSUPPORTED'
+  | 'RATE_LIMITED'
   | 'UNKNOWN';
 
 export class DomainInfoError extends Error {

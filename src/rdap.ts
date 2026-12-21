@@ -54,14 +54,23 @@ async function fetchJson(url: string, options: ResolvedOptions): Promise<unknown
   if (!response.ok) {
     await response.body?.cancel();
     throw new DomainInfoError(
-      response.status === 429 ? 'TIMEOUT' : 'PROTOCOL_ERROR',
+      response.status === 429 ? 'RATE_LIMITED' : 'PROTOCOL_ERROR',
       `RDAP server answered ${response.status} for ${url}`
     );
   }
-  const body = await response.text();
-  if (body.length > MAXIMUM_RESPONSE_BYTES) {
-    throw new DomainInfoError('PROTOCOL_ERROR', `RDAP response from ${url} is too large`);
+  const chunks: Uint8Array[] = [];
+  let receivedBytes = 0;
+  if (response.body !== null) {
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+      receivedBytes += chunk.byteLength;
+      if (receivedBytes > MAXIMUM_RESPONSE_BYTES) {
+        await response.body.cancel().catch(() => undefined);
+        throw new DomainInfoError('PROTOCOL_ERROR', `RDAP response from ${url} is too large`);
+      }
+      chunks.push(chunk);
+    }
   }
+  const body = Buffer.concat(chunks).toString('utf8');
   try {
     return JSON.parse(body) as unknown;
   } catch (error) {

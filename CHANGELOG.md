@@ -14,15 +14,16 @@ Complete rewrite. See [docs/upgrading-to-v4.md](docs/upgrading-to-v4.md) for the
 - Security audit: every result contains `findings` with severity and recommendation, and a `score` from 0 to 100 with a grade from A to F
 - Post-quantum assessment: `postQuantum` reports whether key exchange (ML-KEM hybrid groups) and certificates (ML-DSA, SLH-DSA) are quantum safe, with notices and migration steps
 - [Post-quantum migration guide](docs/post-quantum-migration.md)
+- Agent readiness check inspired by isitagentready.com: 25 checks in five groups (discoverability, content accessibility, bot access control, API, auth and MCP discovery, commerce), a level from 0 to 5 and the steps to the next level. See the [agent readiness guide](docs/agent-readiness.md)
 - TLS details: negotiated protocol and cipher, supported TLS versions, certificate chain, trust and hostname validation, key and signature algorithms
 - HTTP details: redirect chain, HTTP to HTTPS redirect check, security headers (HSTS, CSP and others)
 - DNS: AAAA, CNAME, SOA, CAA, HTTPS records and DNSSEC (DS, DNSKEY), custom DNS servers
 - Email security: SPF, DMARC, DKIM and MTA-STS
 - Registration data through RDAP with WHOIS as fallback
-- `checkCertificate`, `checkPostQuantum`, `formatReport`, `parseDomain`, `auditDomain`
+- `checkCertificate`, `checkPostQuantum`, `checkAgentReadiness`, `formatReport`, `parseDomain`, `auditDomain`
 - Batch API with `concurrency`, `onProgress` and a summary
 - Options: `sections`, `retries`, `retryDelay`, `signal`, `dnsServers`, `resolveTo`, `ports`, `ca`, `probeProtocols`, `probePostQuantum`, `dkimSelectors`, `registrationSource`, `cache`, `cacheTtl`, `includeRaw`
-- CLI thresholds for monitoring and CI: `--fail-on`, `--min-score`, `--cert-days`, `--domain-days` with exit code 2
+- CLI thresholds for monitoring and CI: `--fail-on`, `--min-score`, `--cert-days`, `--domain-days`, `--min-agent-level` with exit code 2
 - CLI report formats: `table`, `json`, `ndjson`, `csv`, `markdown`, `sarif`
 - CLI options `--quick`, `--details`, `--raw`, `--quiet`, `--no-color`, `--dns-server`, `--resolve-to`, `--port`, `--http-port`, `--ca`, `--registration-source`, `--whois-server`, `--rdap-url`, `--dkim-selector`, stdin input with `--file -`
 - ESM and CommonJS builds with type definitions for both
@@ -38,8 +39,10 @@ Complete rewrite. See [docs/upgrading-to-v4.md](docs/upgrading-to-v4.md) for the
 - **Breaking:** `fetchMultipleDomainInfo` returns `{ results, summary }`
 - **Breaking:** certificate PEMs and raw registration data are only included with `includeRaw: true`
 - **Breaking:** `www.` is no longer removed from the input
-- **Breaking:** CLI filters use the sections `tls`, `http`, `dns`, `email`, `registration`
-- CLI exit codes: 0 success, 1 lookup failed, 2 threshold violated, 64 usage error
+- **Breaking:** CLI filters use the sections `tls`, `http`, `dns`, `email`, `registration`, `agent`
+- CLI exit codes: 0 success, 1 a domain or one of its checks could not be completed, 2 threshold violated, 64 usage error
+- Checks that could not run are reported as findings; a domain that does not exist in DNS is a critical finding
+- Certificate expiry warnings scale with the certificate lifetime
 - Cookies sent by the server are never part of the result
 
 ### Dependencies

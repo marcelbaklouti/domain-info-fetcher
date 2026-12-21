@@ -25,6 +25,7 @@ export interface ResolvedOptions {
   retryDelay: number;
   signal: AbortSignal | undefined;
   headers: Record<string, string>;
+  baseHeaders: Record<string, string>;
   followRedirects: boolean;
   maxRedirects: number;
   dnsServers: readonly string[] | undefined;
@@ -91,6 +92,7 @@ export function resolveOptions(options: FetchOptions = {}): ResolvedOptions {
     retryDelay: requireInteger('retryDelay', options.retryDelay ?? 300, 0, 60000),
     signal: options.signal,
     headers: { 'user-agent': userAgent, accept: '*/*', ...options.headers },
+    baseHeaders: { 'user-agent': userAgent, accept: '*/*' },
     followRedirects: options.followRedirects ?? true,
     maxRedirects: requireInteger('maxRedirects', options.maxRedirects ?? 5, 0, 20),
     dnsServers: options.dnsServers,

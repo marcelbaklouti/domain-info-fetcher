@@ -49,6 +49,7 @@
     "example": "tsx examples/basic-usage.ts",
     "example:batch": "tsx examples/batch-usage.ts",
     "example:pq": "tsx examples/post-quantum-check.ts",
+    "example:agent": "tsx examples/agent-readiness.ts",
     "example:monitor": "tsx examples/certificate-monitoring.ts"
   },
   "engines": {

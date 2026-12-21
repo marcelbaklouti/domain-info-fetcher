@@ -69,3 +69,26 @@ export function countFindings(info: DomainInfo): Record<Severity, number> {
   }
   return counts;
 }
+
+export function transformStrings<Value>(value: Value, transform: (text: string) => string): Value {
+  if (typeof value === 'string') {
+    return transform(value) as Value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item: unknown) => transformStrings(item, transform)) as Value;
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, transformStrings(item, transform)])
+    ) as Value;
+  }
+  return value;
+}
+
+export function stripControlCharacters(text: string): string {
+  return text.replace(/\p{Cc}+/gu, ' ');
+}
+
+export function escapeMarkdown(text: string): string {
+  return stripControlCharacters(text).replace(/[\\|<>[\]`]/g, (character) => `\\${character}`);
+}

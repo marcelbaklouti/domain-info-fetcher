@@ -1,5 +1,14 @@
 import { stripVTControlCharacters } from 'node:util';
-import { TLS_PROTOCOL_VERSIONS, type BatchResult, type DomainInfo, type Grade } from '../types.js';
+import { AGENT_CATEGORY_TITLES } from '../agent/definitions.js';
+import {
+  AGENT_CHECK_CATEGORIES,
+  TLS_PROTOCOL_VERSIONS,
+  type AgentCheck,
+  type AgentReadinessLevel,
+  type BatchResult,
+  type DomainInfo,
+  type Grade,
+} from '../types.js';
 import {
   countFindings,
   formatDate,
@@ -320,9 +329,128 @@ function renderRegistration(info: DomainInfo, paint: Painter): string[] {
   return [...lines, ''];
 }
 
+const AGENT_LEVEL_STYLES: Record<AgentReadinessLevel, TextStyle> = {
+  0: ['bold', 'red'],
+  1: 'yellow',
+  2: 'yellow',
+  3: 'green',
+  4: 'green',
+  5: ['bold', 'green'],
+};
+const AGENT_STATUS_WIDTH = 9;
+const AGENT_TITLE_WIDTH = 26;
+const AGENT_CATEGORY_WIDTH = 30;
+
+function describeAgentStatus(check: AgentCheck): { label: string; style: TextStyle } {
+  switch (check.status) {
+    case 'pass':
+      return { label: 'ok', style: 'green' };
+    case 'fail':
+      return { label: 'missing', style: check.countsTowardLevel ? 'yellow' : 'gray' };
+    case 'unable':
+      return { label: 'unknown', style: 'gray' };
+    case 'neutral':
+      return { label: 'optional', style: 'gray' };
+  }
+}
+
+function renderAgent(info: DomainInfo, paint: Painter, detailed: boolean): string[] {
+  const { agent } = info;
+  if (agent === null) {
+    return [];
+  }
+  const lines = [paint('bold', 'Agent readiness')];
+  lines.push(
+    ...row(
+      'Level',
+      paint(AGENT_LEVEL_STYLES[agent.level], `${agent.level} of 5  ${agent.levelName}`)
+    )
+  );
+  lines.push(
+    ...row(
+      'Checks',
+      `${agent.summary.pass} ok, ${agent.summary.fail} missing, ${agent.summary.neutral} optional${agent.summary.unable > 0 ? `, ${agent.summary.unable} unknown` : ''}`
+    )
+  );
+  if (agent.isCommerce) {
+    lines.push(...row('Commerce site', agent.commerceSignals.join(', ')));
+  }
+  const blockedSearchBots = agent.aiBots
+    .filter((bot) => bot.purpose === 'search' && bot.access === 'blocked')
+    .map((bot) => bot.userAgent);
+  if (blockedSearchBots.length > 0) {
+    lines.push(...row('Blocked AI search', paint('yellow', blockedSearchBots.join(', '))));
+  }
+  for (const category of AGENT_CHECK_CATEGORIES) {
+    const checks = agent.checks.filter((check) => check.category === category);
+    const passedCount = checks.filter((check) => check.status === 'pass').length;
+    const countText = `${passedCount} of ${checks.length} ok`;
+    lines.push(
+      '',
+      `  ${paint('bold', AGENT_CATEGORY_TITLES[category].padEnd(AGENT_CATEGORY_WIDTH))}${paint(passedCount === checks.length ? 'green' : 'gray', countText)}`
+    );
+    if (!detailed) {
+      const groups: [string, AgentCheck[]][] = [
+        ['missing', checks.filter((check) => check.status === 'fail')],
+        ['optional', checks.filter((check) => check.status === 'neutral')],
+        ['unknown', checks.filter((check) => check.status === 'unable')],
+      ];
+      for (const [label, groupChecks] of groups) {
+        if (groupChecks.length === 0) {
+          continue;
+        }
+        const titles = groupChecks.map((check) => check.title).join(', ');
+        const indentation = ' '.repeat(4 + AGENT_STATUS_WIDTH);
+        wrapText(titles, WRAP_WIDTH - indentation.length).forEach((titleLine, index) => {
+          const style = describeAgentStatus(groupChecks[0] as AgentCheck).style;
+          lines.push(
+            `${index === 0 ? `    ${paint(style, label.padEnd(AGENT_STATUS_WIDTH))}` : indentation}${titleLine}`
+          );
+        });
+      }
+      continue;
+    }
+    for (const check of checks) {
+      const { label, style } = describeAgentStatus(check);
+      const prefix = `    ${paint(style, label.padEnd(AGENT_STATUS_WIDTH))}${check.title.padEnd(AGENT_TITLE_WIDTH)}`;
+      const indentation = ' '.repeat(4 + AGENT_STATUS_WIDTH + AGENT_TITLE_WIDTH);
+      wrapText(check.message, WRAP_WIDTH - indentation.length).forEach((messageLine, index) => {
+        lines.push(index === 0 ? `${prefix}${messageLine}` : `${indentation}${messageLine}`);
+      });
+      for (const note of check.notes) {
+        for (const noteLine of wrapText(note, WRAP_WIDTH - indentation.length)) {
+          lines.push(`${indentation}${paint('gray', noteLine)}`);
+        }
+      }
+    }
+  }
+  if (agent.nextLevel !== null) {
+    lines.push(
+      '',
+      `  ${paint('bold', `Next level ${agent.nextLevel.level} (${agent.nextLevel.name}). ${agent.nextLevel.instruction}:`)}`
+    );
+    agent.nextLevel.requirements.forEach((requirement) => {
+      wrapText(requirement, WRAP_WIDTH - 6).forEach((requirementLine, lineIndex) => {
+        lines.push(lineIndex === 0 ? `    - ${requirementLine}` : `      ${requirementLine}`);
+      });
+    });
+  }
+  return [...lines, ''];
+}
+
+function hasSecuritySections(info: DomainInfo): boolean {
+  return (
+    info.tls !== null ||
+    info.http !== null ||
+    info.dns !== null ||
+    info.email !== null ||
+    info.registration !== null
+  );
+}
+
 function renderFindings(info: DomainInfo, paint: Painter): string[] {
   if (info.findings.length === 0) {
-    return [paint('green', 'No findings.'), ''];
+    return hasSecuritySections(info) ? [paint('green', 'No findings.'), ''] : [];
   }
   const lines = [paint('bold', `Findings (${info.findings.length})`)];
   for (const finding of info.findings) {
@@ -340,22 +468,23 @@ function renderFindings(info: DomainInfo, paint: Painter): string[] {
   return [...lines, ''];
 }
 
-export function renderDomainText(info: DomainInfo, paint: Painter): string {
+export function renderDomainText(info: DomainInfo, paint: Painter, detailed = false): string {
   const title =
     info.domain.unicode === info.domain.ascii
       ? info.domain.ascii
       : `${info.domain.unicode} (${info.domain.ascii})`;
-  const scoreText = paint(
-    GRADE_STYLES[info.score.grade],
-    `Grade ${info.score.grade}  ${info.score.value}/100`
-  );
-  const lines = [`${paint(['bold', 'underline'], title)}  ${scoreText}`, ''];
+  const showScore = hasSecuritySections(info) || info.findings.length > 0;
+  const scoreText = showScore
+    ? paint(GRADE_STYLES[info.score.grade], `Grade ${info.score.grade}  ${info.score.value}/100`)
+    : '';
+  const lines = [`${paint(['bold', 'underline'], title)}  ${scoreText}`.trimEnd(), ''];
   lines.push(...renderTls(info, paint));
   lines.push(...renderPostQuantum(info, paint));
   lines.push(...renderHttp(info, paint));
   lines.push(...renderDns(info, paint));
   lines.push(...renderEmail(info, paint));
   lines.push(...renderRegistration(info, paint));
+  lines.push(...renderAgent(info, paint, detailed || !hasSecuritySections(info)));
   lines.push(...renderFindings(info, paint));
   if (info.errors.length > 0) {
     lines.push(paint('bold', 'Could not be checked'));
@@ -415,6 +544,9 @@ export function renderSummaryText(results: readonly BatchResult[], paint: Painte
                 : 'green',
             info.postQuantum.status
           ),
+      info.agent === null
+        ? '-'
+        : paint(AGENT_LEVEL_STYLES[info.agent.level], `${info.agent.level}/5`),
       `${counts.critical}/${counts.high}/${counts.medium}/${counts.low}`,
     ];
   });
@@ -429,6 +561,7 @@ export function renderSummaryText(results: readonly BatchResult[], paint: Painte
           'Certificate',
           'Registration',
           'Post-quantum',
+          'Agent',
           'Crit/High/Med/Low',
         ],
         rows,

@@ -39,7 +39,14 @@ describe('parseCliArguments', () => {
     const parsed = parseCliArguments(['example.com']);
     expect(parsed.domains).toEqual(['example.com']);
     expect(parsed.format).toBe('table');
-    expect(parsed.fetchOptions.sections).toEqual(['tls', 'http', 'dns', 'email', 'registration']);
+    expect(parsed.fetchOptions.sections).toEqual([
+      'tls',
+      'http',
+      'dns',
+      'email',
+      'registration',
+      'agent',
+    ]);
     expect(parsed.fetchOptions.probeProtocols).toBe(true);
     expect(parsed.fetchOptions.probePostQuantum).toBe(true);
     expect(parsed.color).toBeUndefined();

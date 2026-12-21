@@ -4,9 +4,12 @@ import { renderMarkdown } from './markdown.js';
 import { renderSarif } from './sarif.js';
 import {
   createPainter,
+  escapeMarkdown,
   isSingleDomain,
+  stripControlCharacters,
   succeededInfos,
   toBatchResults,
+  transformStrings,
   type ReportInput,
 } from './shared.js';
 import { renderDomainText, renderSummaryText } from './text.js';
@@ -34,21 +37,23 @@ export function formatReport(
     case 'csv':
       return renderCsv(results);
     case 'markdown':
-      return renderMarkdown(results);
+      return renderMarkdown(transformStrings(results, escapeMarkdown));
     case 'sarif':
       return renderSarif(results);
     case 'table': {
       const paint = createPainter(options.color ?? false);
-      if (isSingleDomain(input)) {
-        return renderDomainText(input, paint);
+      const printableResults = transformStrings(results, stripControlCharacters);
+      const [firstResult] = printableResults;
+      if (isSingleDomain(input) && firstResult?.ok === true) {
+        return renderDomainText(firstResult.info, paint, options.details === true);
       }
       const detailText =
         options.details === true
-          ? succeededInfos(results)
-              .map((info) => `${renderDomainText(info, paint)}\n`)
+          ? succeededInfos(printableResults)
+              .map((info) => `${renderDomainText(info, paint, true)}\n`)
               .join('')
           : '';
-      return `${detailText}${renderSummaryText(results, paint)}`;
+      return `${detailText}${renderSummaryText(printableResults, paint)}`;
     }
     default:
       throw new DomainInfoError('INVALID_OPTION', `Unknown report format: ${String(format)}`);

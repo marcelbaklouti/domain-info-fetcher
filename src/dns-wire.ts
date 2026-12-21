@@ -4,6 +4,8 @@ import { randomInt } from 'node:crypto';
 import { DomainInfoError } from './errors.js';
 
 export const DNS_RECORD_TYPES = {
+  TXT: 16,
+  SVCB: 64,
   DS: 43,
   DNSKEY: 48,
   HTTPS: 65,
@@ -14,6 +16,8 @@ const DNS_CLASS_INTERNET = 1;
 const EDNS_UDP_PAYLOAD_SIZE = 1232;
 const EDNS_DNSSEC_OK_FLAG = 0x8000;
 const TRUNCATED_FLAG = 0x0200;
+const RESPONSE_FLAG = 0x8000;
+const MAXIMUM_PORT = 65535;
 const MAXIMUM_POINTER_JUMPS = 32;
 const DEFAULT_DNS_PORT = 53;
 
@@ -148,12 +152,22 @@ export interface DnsServerAddress {
   port: number;
 }
 
+function requireValidPort(server: string, port: number): number {
+  if (port < 1 || port > MAXIMUM_PORT) {
+    throw new DomainInfoError('INVALID_OPTION', `Invalid DNS server port: ${server}`);
+  }
+  return port;
+}
+
 export function parseDnsServerAddress(server: string): DnsServerAddress {
   const bracketMatch = /^\[([^\]]+)\](?::(\d+))?$/.exec(server);
   if (bracketMatch?.[1] !== undefined) {
     return {
       address: bracketMatch[1],
-      port: bracketMatch[2] === undefined ? DEFAULT_DNS_PORT : Number(bracketMatch[2]),
+      port:
+        bracketMatch[2] === undefined
+          ? DEFAULT_DNS_PORT
+          : requireValidPort(server, Number(bracketMatch[2])),
     };
   }
   if (net.isIP(server) !== 0) {
@@ -161,7 +175,7 @@ export function parseDnsServerAddress(server: string): DnsServerAddress {
   }
   const portMatch = /^(.+):(\d+)$/.exec(server);
   if (portMatch?.[1] !== undefined && net.isIP(portMatch[1]) !== 0) {
-    return { address: portMatch[1], port: Number(portMatch[2]) };
+    return { address: portMatch[1], port: requireValidPort(server, Number(portMatch[2])) };
   }
   throw new DomainInfoError('INVALID_OPTION', `Invalid DNS server address: ${server}`);
 }
@@ -171,12 +185,36 @@ interface ExchangeOptions {
   signal: AbortSignal | undefined;
 }
 
+function isResponseToQuery(message: Buffer, query: Buffer): boolean {
+  if (message.length < 12 || message.readUInt16BE(0) !== query.readUInt16BE(0)) {
+    return false;
+  }
+  if ((message.readUInt16BE(2) & RESPONSE_FLAG) === 0 || message.readUInt16BE(4) !== 1) {
+    return false;
+  }
+  try {
+    const sentQuestion = readDnsName(query, 12);
+    const receivedQuestion = readDnsName(message, 12);
+    return (
+      sentQuestion.name === receivedQuestion.name &&
+      message.length >= receivedQuestion.end + 4 &&
+      message.readUInt16BE(receivedQuestion.end) === query.readUInt16BE(sentQuestion.end)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function exchangeOverUdp(
   server: DnsServerAddress,
   query: Buffer,
   options: ExchangeOptions
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    if (options.signal?.aborted === true) {
+      reject(new DomainInfoError('ABORTED', 'The operation was aborted'));
+      return;
+    }
     const socket = dgram.createSocket(net.isIPv6(server.address) ? 'udp6' : 'udp4');
     let settled = false;
     const finish = (error: Error | null, response?: Buffer): void => {
@@ -204,14 +242,19 @@ function exchangeOverUdp(
       finish(error);
     });
     socket.on('message', (message) => {
-      if (message.length >= 2 && message.readUInt16BE(0) === query.readUInt16BE(0)) {
+      if (isResponseToQuery(message, query)) {
         finish(null, message);
       }
     });
-    socket.send(query, server.port, server.address, (error) => {
-      if (error !== null) {
-        finish(error);
+    socket.connect(server.port, server.address, () => {
+      if (settled) {
+        return;
       }
+      socket.send(query, (error) => {
+        if (error !== null) {
+          finish(error);
+        }
+      });
     });
   });
 }
@@ -222,6 +265,10 @@ function exchangeOverTcp(
   options: ExchangeOptions
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    if (options.signal?.aborted === true) {
+      reject(new DomainInfoError('ABORTED', 'The operation was aborted'));
+      return;
+    }
     const socket = net.connect({ host: server.address, port: server.port });
     const chunks: Buffer[] = [];
     const onAbort = (): void => {

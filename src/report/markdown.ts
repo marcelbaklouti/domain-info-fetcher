@@ -1,8 +1,15 @@
-import type { BatchResult, DomainInfo } from '../types.js';
+import type { AgentCheckStatus, BatchResult, DomainInfo } from '../types.js';
 import { formatDate, POST_QUANTUM_LABELS } from './shared.js';
 
+const AGENT_STATUS_LABELS: Record<AgentCheckStatus, string> = {
+  pass: 'ok',
+  fail: 'missing',
+  neutral: 'optional',
+  unable: 'unknown',
+};
+
 function escapeCell(value: string): string {
-  return value.replaceAll('|', '\\|').replaceAll('\n', ' ');
+  return value.replaceAll('\n', ' ');
 }
 
 function renderRows(rows: [string, string | null][]): string[] {
@@ -115,6 +122,27 @@ function renderDomain(info: DomainInfo): string[] {
         ['Source', `${info.registration.source} (${info.registration.server})`],
       ])
     );
+  }
+  if (info.agent !== null) {
+    lines.push('### Agent readiness', '');
+    lines.push(`**Level ${info.agent.level} of 5:** ${info.agent.levelName}`, '');
+    lines.push('| Check | Status | Result |', '| --- | --- | --- |');
+    for (const check of info.agent.checks) {
+      lines.push(
+        `| ${escapeCell(check.title)} | ${AGENT_STATUS_LABELS[check.status]} | ${escapeCell([check.message, ...check.notes].join(' '))} |`
+      );
+    }
+    lines.push('');
+    if (info.agent.nextLevel !== null) {
+      lines.push(
+        `Next level ${info.agent.nextLevel.level} (${info.agent.nextLevel.name}). ${info.agent.nextLevel.instruction}:`,
+        ''
+      );
+      for (const requirement of info.agent.nextLevel.requirements) {
+        lines.push(`- ${requirement}`);
+      }
+      lines.push('');
+    }
   }
   if (info.findings.length > 0) {
     lines.push(

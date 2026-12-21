@@ -1,3 +1,4 @@
+import { severityRank } from '../audit.js';
 import type { BatchResult, Finding, Severity } from '../types.js';
 import { REPOSITORY_URL, VERSION } from '../version.js';
 
@@ -22,10 +23,30 @@ export function renderSarif(results: readonly BatchResult[]): string {
   const sarifResults: unknown[] = [];
   for (const result of results) {
     if (!result.ok) {
+      const finding: Finding = {
+        id: 'lookup.failed',
+        category: 'dns',
+        severity: 'high',
+        title: 'Domain could not be checked',
+        detail: result.error.message,
+        recommendation: 'Verify the domain name and run the check again.',
+      };
+      rules.set(finding.id, finding);
+      sarifResults.push({
+        ruleId: finding.id,
+        level: SARIF_LEVELS[finding.severity],
+        message: { text: `${result.domain}: ${result.error.message}` },
+        locations: [{ logicalLocations: [{ name: result.domain, kind: 'resource' }] }],
+        properties: { domain: result.domain, severity: finding.severity },
+      });
       continue;
     }
     for (const finding of result.info.findings) {
-      if (!rules.has(finding.id)) {
+      const knownRule = rules.get(finding.id);
+      if (
+        knownRule === undefined ||
+        severityRank(finding.severity) > severityRank(knownRule.severity)
+      ) {
         rules.set(finding.id, finding);
       }
       sarifResults.push({

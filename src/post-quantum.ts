@@ -1,4 +1,4 @@
-import { WEAK_DNSSEC_ALGORITHMS } from './algorithms.js';
+import { isKnownAlgorithm, WEAK_DNSSEC_ALGORITHMS } from './algorithms.js';
 import type {
   DnsInfo,
   PostQuantumAssessment,
@@ -10,7 +10,7 @@ import { POST_QUANTUM_GUIDE_URL } from './version.js';
 
 function assessKeyExchange(tls: TlsInfo): PostQuantumAssessment['keyExchange'] {
   const classicalGroup =
-    tls.keyExchange === null || tls.keyExchange.type === 'ML-KEM hybrid'
+    tls.keyExchange === null || tls.keyExchange.type.startsWith('ML-KEM')
       ? null
       : (tls.keyExchange.name ?? tls.keyExchange.type);
   if (tls.postQuantumProbe.supportedGroups.length > 0) {
@@ -42,11 +42,11 @@ function assessAuthentication(tls: TlsInfo): PostQuantumAssessment['authenticati
     algorithms.add(
       [publicKey.algorithm, publicKey.curve].filter((part) => part !== null).join(' ')
     );
-    everyAlgorithmKnown &&= publicKey.oid !== null;
+    everyAlgorithmKnown &&= publicKey.oid !== null && isKnownAlgorithm(publicKey.algorithm);
     everyAlgorithmQuantumSafe &&= publicKey.quantumSafe;
     const signatureIsVerified = !(index === trustAnchorIndex && certificate.selfSigned);
     if (signatureIsVerified) {
-      everyAlgorithmKnown &&= signature.oid !== null;
+      everyAlgorithmKnown &&= signature.oid !== null && isKnownAlgorithm(signature.algorithm);
       everyAlgorithmQuantumSafe &&= signature.quantumSafe;
     }
   });
@@ -167,12 +167,17 @@ function buildNotices(
   return notices;
 }
 
-function summarize(status: PostQuantumStatus): string {
+function summarize(
+  status: PostQuantumStatus,
+  authentication: PostQuantumAssessment['authentication']
+): string {
   switch (status) {
     case 'safe':
       return 'Key exchange and certificates are post-quantum secure.';
     case 'partial':
-      return 'Key exchange is post-quantum secure, certificates still use classical signatures.';
+      return authentication.status === 'unknown'
+        ? 'Key exchange is post-quantum secure, the certificate algorithms could not be classified.'
+        : 'Key exchange is post-quantum secure, certificates still use classical signatures.';
     case 'vulnerable':
       return 'Not post-quantum secure: the key exchange is classical only.';
     case 'unknown':
@@ -192,7 +197,7 @@ export function assessPostQuantum(tls: TlsInfo, dns: DnsInfo | null): PostQuantu
   }
   return {
     status,
-    summary: summarize(status),
+    summary: summarize(status, authentication),
     keyExchange,
     authentication,
     symmetric,

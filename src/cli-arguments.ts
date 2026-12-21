@@ -30,6 +30,7 @@ export interface CliArguments {
   minimumScore: number | undefined;
   certificateDays: number | undefined;
   domainDays: number | undefined;
+  minimumAgentLevel: number | undefined;
   fetchOptions: BatchOptions;
   certificateAuthorityFiles: string[];
 }
@@ -47,11 +48,13 @@ What gets checked
   dns            A, AAAA, CNAME, MX, TXT, NS, SOA, CAA, HTTPS, DNSSEC
   email          SPF, DMARC, DKIM, MTA-STS
   registration   Registrar and expiry date (RDAP, WHOIS as fallback)
+  agent          Agent readiness: robots.txt, AI bot rules, Markdown, MCP, OAuth, commerce
 
 Choose what to check
   --only <list>            Only these checks, comma separated (example: --only tls,dns)
   --skip <list>            Everything except these checks
-  --quick                  Fast run: no TLS version probes, no registration lookup
+  --quick                  Fast run: no TLS version probes, no registration lookup,
+                           no agent readiness check
   --no-protocol-probe      Do not test which TLS versions the server accepts
   --no-pq-probe            Do not test post-quantum key exchange
 
@@ -74,6 +77,7 @@ Fail the command (exit code 2) for monitoring and CI
   --min-score <0-100>      When the score is below this value
   --cert-days <n>          When the certificate expires within n days
   --domain-days <n>        When the domain registration expires within n days
+  --min-agent-level <0-5>  When the agent readiness level is below this value
 
 Network
   --timeout <ms>           Timeout per network operation (default 10000)
@@ -85,6 +89,7 @@ Network
   --ca <file>              Extra trusted CA certificate (PEM), repeatable
   --registration-source <name>   auto, rdap or whois (default auto)
   --whois-server <host>    WHOIS server to query
+  --rdap-url <url>         RDAP server base URL to query
   --dkim-selector <name>   DKIM selector to look up, repeatable
 
 Other
@@ -93,14 +98,16 @@ Other
 
 Exit codes
   0  everything checked, no threshold violated
-  1  at least one domain could not be checked
-  2  a threshold from --fail-on, --min-score, --cert-days or --domain-days was violated
+  1  a domain or one of its checks could not be completed
+  2  a threshold from --fail-on, --min-score, --cert-days, --domain-days or
+     --min-agent-level was violated
   64 invalid command line
 
 Examples
   domain-info-fetcher example.com
   domain-info-fetcher example.com --only tls
   domain-info-fetcher example.com example.org --format markdown --out report.md
+  domain-info-fetcher example.com --only agent
   domain-info-fetcher --file domains.txt --cert-days 21 --fail-on high
 `;
 
@@ -127,6 +134,9 @@ function parseSectionList(name: string, value: string | undefined): Section[] | 
     whois: 'registration',
     rdap: 'registration',
     server: 'http',
+    agents: 'agent',
+    'agent-ready': 'agent',
+    'agent-readiness': 'agent',
   };
   const sections = value
     .split(',')
@@ -189,6 +199,7 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
         'min-score': { type: 'string' },
         'cert-days': { type: 'string' },
         'domain-days': { type: 'string' },
+        'min-agent-level': { type: 'string' },
         timeout: { type: 'string' },
         retries: { type: 'string' },
         'dns-server': { type: 'string', multiple: true },
@@ -211,7 +222,7 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
   const onlySections = parseSectionList('only', values.only ?? values.include);
   const skippedSections = parseSectionList('skip', values.skip ?? values.exclude) ?? [];
   if (values.quick === true) {
-    skippedSections.push('registration');
+    skippedSections.push('registration', 'agent');
   }
   const sections = (onlySections ?? [...SECTIONS]).filter(
     (section) => !skippedSections.includes(section)
@@ -225,6 +236,24 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
   const minimumScore = parseInteger('min-score', values['min-score'], 0);
   if (minimumScore !== undefined && minimumScore > 100) {
     throw new UsageError('--min-score must be between 0 and 100');
+  }
+  const minimumAgentLevel = parseInteger('min-agent-level', values['min-agent-level'], 0);
+  if (minimumAgentLevel !== undefined && minimumAgentLevel > 5) {
+    throw new UsageError('--min-agent-level must be between 0 and 5');
+  }
+  const certificateDays = parseInteger('cert-days', values['cert-days'], 0);
+  const domainDays = parseInteger('domain-days', values['domain-days'], 0);
+  const requiredSections: [string, number | undefined, Section][] = [
+    ['cert-days', certificateDays, 'tls'],
+    ['domain-days', domainDays, 'registration'],
+    ['min-agent-level', minimumAgentLevel, 'agent'],
+  ];
+  for (const [optionName, optionValue, section] of requiredSections) {
+    if (optionValue !== undefined && !sections.includes(section)) {
+      throw new UsageError(
+        `--${optionName} needs the ${section} check, which is skipped by --only, --skip or --quick`
+      );
+    }
   }
   const timeout = parseInteger('timeout', values.timeout, 1);
   const retries = parseInteger('retries', values.retries, 0);
@@ -271,8 +300,9 @@ export function parseCliArguments(argv: readonly string[]): CliArguments {
     version: values.version === true,
     failOn: parseChoice('fail-on', values['fail-on'], SEVERITIES),
     minimumScore,
-    certificateDays: parseInteger('cert-days', values['cert-days'], 0),
-    domainDays: parseInteger('domain-days', values['domain-days'], 0),
+    certificateDays,
+    domainDays,
+    minimumAgentLevel,
     fetchOptions,
     certificateAuthorityFiles: values.ca ?? [],
   };

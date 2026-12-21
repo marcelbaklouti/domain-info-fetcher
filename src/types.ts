@@ -1,4 +1,4 @@
-export const SECTIONS = ['tls', 'http', 'dns', 'email', 'registration'] as const;
+export const SECTIONS = ['tls', 'http', 'dns', 'email', 'registration', 'agent'] as const;
 
 export type Section = (typeof SECTIONS)[number];
 
@@ -220,6 +220,7 @@ export interface DnsLookupError {
 export interface DnsInfo {
   name: string;
   zone: string;
+  exists: boolean;
   a: string[];
   aaaa: string[];
   cname: string | null;
@@ -287,6 +288,96 @@ export interface RegistrationInfo {
   dnssecSigned: boolean | null;
   registrant: { organization: string | null; country: string | null } | null;
   raw?: unknown;
+}
+
+export const AGENT_CHECK_CATEGORIES = [
+  'discoverability',
+  'contentAccessibility',
+  'botAccessControl',
+  'discovery',
+  'commerce',
+] as const;
+
+export type AgentCheckCategory = (typeof AGENT_CHECK_CATEGORIES)[number];
+
+export const AGENT_CHECK_IDS = [
+  'robotsTxt',
+  'sitemap',
+  'linkHeaders',
+  'dnsAid',
+  'markdownNegotiation',
+  'llmsTxt',
+  'searchForAgents',
+  'aiBotRules',
+  'contentSignals',
+  'webBotAuth',
+  'mcpServerCard',
+  'a2aAgentCard',
+  'agentSkills',
+  'webMcp',
+  'apiCatalog',
+  'oauthDiscovery',
+  'oauthProtectedResource',
+  'authMd',
+  'ard',
+  'personalAgentProtocol',
+  'x402',
+  'mpp',
+  'ucp',
+  'acp',
+  'ap2',
+] as const;
+
+export type AgentCheckId = (typeof AGENT_CHECK_IDS)[number];
+
+export type AgentCheckStatus = 'pass' | 'fail' | 'neutral' | 'unable';
+
+export interface AgentCheck {
+  id: AgentCheckId;
+  category: AgentCheckCategory;
+  title: string;
+  status: AgentCheckStatus;
+  countsTowardLevel: boolean;
+  message: string;
+  evidence: string | null;
+  notes: string[];
+  recommendation: string | null;
+  specUrl: string;
+}
+
+export type AgentReadinessLevel = 0 | 1 | 2 | 3 | 4 | 5;
+
+export type AiBotPurpose = 'search' | 'training' | 'user';
+
+export interface AiBotPolicy {
+  userAgent: string;
+  purpose: AiBotPurpose;
+  access: 'allowed' | 'blocked';
+  source: 'specific' | 'wildcard' | 'default';
+}
+
+export interface ContentSignal {
+  userAgent: string;
+  directive: 'Content-Signal' | 'Content-Usage';
+  preferences: Record<string, string>;
+}
+
+export interface AgentReadinessInfo {
+  origin: string;
+  level: AgentReadinessLevel;
+  levelName: string;
+  checks: AgentCheck[];
+  summary: Record<AgentCheckStatus, number>;
+  nextLevel: {
+    level: AgentReadinessLevel;
+    name: string;
+    instruction: string;
+    requirements: string[];
+  } | null;
+  isCommerce: boolean;
+  commerceSignals: string[];
+  aiBots: AiBotPolicy[];
+  contentSignals: ContentSignal[];
 }
 
 export type PostQuantumStatus = 'safe' | 'partial' | 'vulnerable' | 'unknown';
@@ -360,6 +451,7 @@ export interface DomainInfo {
   email: EmailInfo | null;
   registration: RegistrationInfo | null;
   postQuantum: PostQuantumAssessment | null;
+  agent: AgentReadinessInfo | null;
   findings: Finding[];
   score: Score;
   errors: SectionError[];

@@ -24,6 +24,9 @@ import type {
 } from './types.js';
 
 const EMPTY_ANSWER_CODES = new Set(['ENODATA', 'ENOTFOUND']);
+const NONEXISTENT_NAME_CODE = 'ENOTFOUND';
+const RESOLVER_TRIES = 2;
+const RESOLVER_TIMEOUT_DIVISOR = 3;
 const DNS_RESPONSE_CODE_NO_ERROR = 0;
 const KEY_SIGNING_KEY_FLAGS = 257;
 const SVCB_KEY_ALPN = 1;
@@ -41,12 +44,16 @@ export interface DnsClient {
     emptyValue: Result
   ): Promise<Result>;
   lookupErrors: DnsLookupError[];
+  nonexistentNames: Set<string>;
   attempts: number;
   close(): void;
 }
 
 export function createDnsClient(options: ResolvedOptions): DnsClient {
-  const resolver = new Resolver({ timeout: options.timeout, tries: 2 });
+  const resolver = new Resolver({
+    timeout: Math.max(1, Math.ceil(options.timeout / RESOLVER_TIMEOUT_DIVISOR)),
+    tries: RESOLVER_TRIES,
+  });
   if (options.dnsServers !== undefined) {
     resolver.setServers(options.dnsServers);
   }
@@ -57,6 +64,7 @@ export function createDnsClient(options: ResolvedOptions): DnsClient {
   const client: DnsClient = {
     servers: options.dnsServers ?? getServers(),
     lookupErrors: [],
+    nonexistentNames: new Set(),
     attempts: 0,
     async lookup(record, name, query, emptyValue) {
       client.attempts += 1;
@@ -64,6 +72,9 @@ export function createDnsClient(options: ResolvedOptions): DnsClient {
         return await query(resolver);
       } catch (error) {
         const code = readErrorCode(error) ?? 'UNKNOWN';
+        if (code === NONEXISTENT_NAME_CODE) {
+          client.nonexistentNames.add(name);
+        }
         if (!EMPTY_ANSWER_CODES.has(code)) {
           client.lookupErrors.push({ record, name, code });
         }
@@ -127,23 +138,27 @@ async function lookupCaa(
     }
     currentName = currentName.slice(currentName.indexOf('.') + 1);
   }
-  for (const name of candidateNames) {
-    const records = await client.lookup(
-      'CAA',
-      name,
-      async (resolver) => {
-        const answers = await resolver.resolveCaa(name);
-        return answers
-          .map((answer) => toCaaRecord(answer as unknown as Record<string, unknown>))
-          .filter((record): record is CaaRecord => record !== null);
-      },
-      []
-    );
-    if (records.length > 0) {
-      return { records, foundAt: name };
-    }
-  }
-  return { records: [], foundAt: null };
+  const answers = await Promise.all(
+    candidateNames.map((name) =>
+      client.lookup(
+        'CAA',
+        name,
+        async (resolver) => {
+          const records = await resolver.resolveCaa(name);
+          return records
+            .map((record) => toCaaRecord(record as unknown as Record<string, unknown>))
+            .filter((record): record is CaaRecord => record !== null);
+        },
+        []
+      )
+    )
+  );
+  const foundIndex = answers.findIndex((records) => records.length > 0);
+  const foundAt = candidateNames[foundIndex];
+  const records = answers[foundIndex];
+  return foundAt === undefined || records === undefined
+    ? { records: [], foundAt: null }
+    : { records, foundAt };
 }
 
 function formatIpv6(bytes: Buffer): string {
@@ -331,9 +346,12 @@ export async function inspectDns(domain: DomainName, options: ResolvedOptions): 
         `All DNS lookups for ${name} failed (${firstError?.code ?? 'UNKNOWN'})`
       );
     }
+    const exists =
+      !client.nonexistentNames.has(name) || a.length > 0 || aaaa.length > 0 || cname !== null;
     return {
       name,
       zone,
+      exists,
       a,
       aaaa,
       cname,

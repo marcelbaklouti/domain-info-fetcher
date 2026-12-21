@@ -63,7 +63,7 @@ export async function inspectRegistration(
     const cached = registrationCache.get(cacheKey);
     if (cached !== undefined) {
       return {
-        ...cached,
+        ...structuredClone(cached),
         daysUntilExpiry:
           cached.expiresAt === null ? null : daysBetween(options.now, new Date(cached.expiresAt)),
       };
@@ -71,7 +71,7 @@ export async function inspectRegistration(
   }
   const registration = await fetchFromSource(domain, options);
   if (options.cache && options.cacheTtl > 0) {
-    registrationCache.set(cacheKey, registration, options.cacheTtl);
+    registrationCache.set(cacheKey, structuredClone(registration), options.cacheTtl);
   }
   return registration;
 }

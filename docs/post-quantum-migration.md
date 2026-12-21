@@ -24,12 +24,12 @@ flowchart TD
 
 ## What each status means
 
-| Status       | Meaning                                                                        | What to do                   |
-| ------------ | ------------------------------------------------------------------------------ | ---------------------------- |
-| `vulnerable` | The server only offers classical key exchange such as X25519 or P-256.         | Follow the steps below.      |
-| `partial`    | The key exchange is hybrid post-quantum. Certificates are still classical.     | Prepare for PQ certificates. |
-| `safe`       | Key exchange and the whole certificate chain use post-quantum algorithms.      | Nothing.                     |
-| `unknown`    | The check could not run, for example because the Node.js runtime lacks ML-KEM. | Run on Node.js 22.20+ or 24. |
+| Status       | Meaning                                                                                   | What to do                                       |
+| ------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `vulnerable` | The server only offers classical key exchange such as X25519 or P-256.                    | Follow the steps below.                          |
+| `partial`    | The key exchange is hybrid post-quantum. Certificates are still classical.                | Prepare for PQ certificates.                     |
+| `safe`       | Key exchange and the whole certificate chain use post-quantum algorithms.                 | Nothing.                                         |
+| `unknown`    | The check could not run: the Node.js runtime lacks ML-KEM, or the test connection failed. | Run on Node.js 22.20+ or 24, or run again later. |
 
 ## Step 1: Make sure TLS 1.3 is enabled
 
@@ -131,7 +131,7 @@ stays. It has severity `info` and does not lower the score. You can prepare now:
 
 ## How the check works
 
-`domain-info-fetcher` opens a TLS 1.3 connection that offers only post-quantum hybrid groups. If
+`domain-info-fetcher` opens a TLS 1.3 connection that offers only post-quantum groups (the hybrid groups first, then pure ML-KEM). If
 the handshake succeeds, the server supports them. Certificates are classified by the algorithm
 identifiers inside the certificate. The check needs a Node.js runtime with OpenSSL 3.5
 (Node.js 22.20+ or 24). On older runtimes the status is `unknown` instead of a guess.

@@ -82,7 +82,8 @@ export type DnsFixtureRecord =
   | { type: 'CAA'; flags: number; tag: string; value: string }
   | { type: 'DS'; keyTag: number; algorithm: number; digestType: number; digest: string }
   | { type: 'DNSKEY'; flags: number; algorithm: number; publicKey: string }
-  | { type: 'HTTPS'; priority: number; target: string; alpn: string[]; ech?: boolean };
+  | { type: 'HTTPS'; priority: number; target: string; alpn: string[]; ech?: boolean }
+  | { type: 'SVCB'; priority: number; target: string; alpn: string[]; ech?: boolean };
 
 const RECORD_TYPE_CODES: Record<DnsFixtureRecord['type'], number> = {
   A: 1,
@@ -94,6 +95,7 @@ const RECORD_TYPE_CODES: Record<DnsFixtureRecord['type'], number> = {
   AAAA: 28,
   DS: 43,
   DNSKEY: 48,
+  SVCB: 64,
   HTTPS: 65,
   CAA: 257,
 };
@@ -165,6 +167,7 @@ function encodeRecordData(record: DnsFixtureRecord): Buffer {
         Buffer.from([3, record.algorithm]),
         Buffer.from(record.publicKey, 'base64'),
       ]);
+    case 'SVCB':
     case 'HTTPS': {
       const alpnValue = Buffer.concat(
         record.alpn.flatMap((identifier) => [
@@ -223,22 +226,48 @@ export async function startDnsServer(
   options: DnsServerOptions = {}
 ): Promise<RunningServer & { address: string; queryCount: () => number }> {
   let queryCount = 0;
-  const udpSocket = dgram.createSocket('udp4');
+  const createTcpServer = (): net.Server =>
+    net.createServer((socket) => {
+      socket.on('data', (chunk: Buffer) => {
+        queryCount += 1;
+        const response = buildDnsResponse(chunk.subarray(2), zone, options);
+        socket.end(Buffer.concat([uint16(response.length), response]));
+      });
+      socket.on('error', () => undefined);
+    });
+  const bindBothProtocols = async (): Promise<{
+    udpSocket: dgram.Socket;
+    tcpServer: net.Server;
+    port: number;
+  }> => {
+    for (;;) {
+      const candidateSocket = dgram.createSocket('udp4');
+      await new Promise<void>((resolve) => candidateSocket.bind(0, '127.0.0.1', resolve));
+      const candidatePort = candidateSocket.address().port;
+      const candidateServer = createTcpServer();
+      const listening = await new Promise<boolean>((resolve) => {
+        candidateServer.once('error', () => {
+          resolve(false);
+        });
+        candidateServer.listen(candidatePort, '127.0.0.1', () => {
+          resolve(true);
+        });
+      });
+      if (listening) {
+        return { udpSocket: candidateSocket, tcpServer: candidateServer, port: candidatePort };
+      }
+      await new Promise<void>((resolve) =>
+        candidateSocket.close(() => {
+          resolve();
+        })
+      );
+    }
+  };
+  const { udpSocket, tcpServer, port } = await bindBothProtocols();
   udpSocket.on('message', (query, remote) => {
     queryCount += 1;
     udpSocket.send(buildDnsResponse(query, zone, options), remote.port, remote.address);
   });
-  await new Promise<void>((resolve) => udpSocket.bind(0, '127.0.0.1', resolve));
-  const { port } = udpSocket.address();
-  const tcpServer = net.createServer((socket) => {
-    socket.on('data', (chunk: Buffer) => {
-      queryCount += 1;
-      const response = buildDnsResponse(chunk.subarray(2), zone, options);
-      socket.end(Buffer.concat([uint16(response.length), response]));
-    });
-    socket.on('error', () => undefined);
-  });
-  await new Promise<void>((resolve) => tcpServer.listen(port, '127.0.0.1', resolve));
   return {
     port,
     address: `127.0.0.1:${port}`,

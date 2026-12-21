@@ -48,14 +48,27 @@ const QUERY_TEMPLATES: Record<string, (domain: string) => string> = {
 };
 
 const NOT_FOUND_PATTERNS = [
-  /^no match for/im,
-  /^not found/im,
-  /^no data found/im,
-  /^no entries found/im,
-  /^domain not found/im,
-  /^status:\s*(free|available)/im,
-  /^% no such domain/im,
-  /^the queried object does not exist/im,
+  /^[\s%]*no match/im,
+  /^[\s%]*not found/im,
+  /^[\s%]*no data found/im,
+  /^[\s%]*no entries found/im,
+  /^[\s%]*no object found/im,
+  /^[\s%]*domain(?: name)? not found/im,
+  /^[\s%]*status:\s*(free|available)/im,
+  /^[\s%]*no such domain/im,
+  /^[\s%]*the queried object does not exist/im,
+  /^[\s%]*no information (?:was )?(?:found|available)/im,
+  /^[\s%]*we do not have an entry/im,
+  /^\S+ is free\s*$/im,
+];
+
+const RATE_LIMIT_PATTERNS = [
+  /limit exceeded/i,
+  /quota exceeded/i,
+  /too many (?:requests|queries|connections)/i,
+  /rate limit/i,
+  /query rate/i,
+  /try again later/i,
 ];
 
 const FIELD_ALIASES = {
@@ -102,7 +115,7 @@ const FIELD_ALIASES = {
     'renewal date',
     'expiration time',
   ],
-  statuses: ['domain status', 'status'],
+  statuses: ['domain status', 'status', 'registration status'],
   nameServers: ['name server', 'nameserver', 'nserver', 'name servers'],
   registrantOrganization: ['registrant organization', 'registrant organisation', 'registrant'],
   registrantCountry: ['registrant country'],
@@ -117,14 +130,20 @@ interface WhoisTarget {
   port: number;
 }
 
+const MAXIMUM_PORT = 65535;
+
 export function parseWhoisServer(server: string): WhoisTarget {
-  const match = /^(.+?)(?::(\d{1,5}))?$/.exec(server.trim());
-  const host = match?.[1] ?? '';
+  const text = server.trim();
+  const bracketMatch = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(text);
+  const plainMatch = /^([^:]+)(?::(\d{1,5}))?$/.exec(text);
+  const host = net.isIPv6(text) ? text : (bracketMatch?.[1] ?? plainMatch?.[1] ?? '');
+  const portText = net.isIPv6(text) ? undefined : (bracketMatch?.[2] ?? plainMatch?.[2]);
+  const port = portText === undefined ? WHOIS_PORT : Number(portText);
   const isValidHost = HOSTNAME_PATTERN.test(host) || net.isIP(host) !== 0 || host === 'localhost';
-  if (!isValidHost) {
+  if (!isValidHost || port < 1 || port > MAXIMUM_PORT) {
     throw new DomainInfoError('INVALID_OPTION', `Invalid WHOIS server: ${server}`);
   }
-  return { host, port: match?.[2] === undefined ? WHOIS_PORT : Number(match[2]) };
+  return { host, port };
 }
 
 function queryWhoisServer(
@@ -145,14 +164,14 @@ function queryWhoisServer(
       socket.destroy(new DomainInfoError('ABORTED', 'The operation was aborted'));
     };
     options.signal?.addEventListener('abort', onAbort, { once: true });
-    socket.setTimeout(options.timeout, () => {
+    const deadline = setTimeout(() => {
       socket.destroy(
         new DomainInfoError(
           'TIMEOUT',
           `WHOIS query to ${target.host} timed out after ${options.timeout} ms`
         )
       );
-    });
+    }, options.timeout);
     socket.once('connect', () => {
       socket.write(`${query}\r\n`);
     });
@@ -170,6 +189,7 @@ function queryWhoisServer(
       failure = error;
     });
     socket.once('close', () => {
+      clearTimeout(deadline);
       options.signal?.removeEventListener('abort', onAbort);
       if (failure !== null) {
         reject(failure);
@@ -180,25 +200,55 @@ function queryWhoisServer(
   });
 }
 
+const BLOCK_FIELD_KEY_PATTERN = /^[a-z][a-z -]*$/i;
+
+function appendField(fields: Map<string, string[]>, key: string, value: string): void {
+  const values = fields.get(key) ?? [];
+  values.push(value);
+  fields.set(key, values);
+}
+
 export function parseWhoisFields(rawText: string): Map<string, string[]> {
   const fields = new Map<string, string[]>();
+  let block: { key: string; indentation: number } | null = null;
   for (const line of rawText.split(/\r?\n/)) {
     const trimmedLine = line.trim();
-    if (trimmedLine === '' || trimmedLine.startsWith('%') || trimmedLine.startsWith('#')) {
+    const indentation = line.length - line.trimStart().length;
+    if (trimmedLine === '') {
+      block = null;
+      continue;
+    }
+    if (trimmedLine.startsWith('%') || trimmedLine.startsWith('#')) {
+      continue;
+    }
+    if (block !== null && indentation <= block.indentation) {
+      block = null;
+    }
+    const bracketMatch = /^\[([^\]]{1,60})\]\s*(.*)$/.exec(trimmedLine);
+    if (bracketMatch?.[1] !== undefined && bracketMatch[2] !== undefined) {
+      if (bracketMatch[2].trim() !== '') {
+        appendField(fields, bracketMatch[1].trim().toLowerCase(), bracketMatch[2].trim());
+      }
       continue;
     }
     const match = /^([^:]{1,60}?)\s*:\s*(.*)$/.exec(trimmedLine);
-    if (match?.[1] === undefined || match[2] === undefined) {
+    const key = match?.[1]?.trim();
+    const value = match?.[2]?.trim();
+    const isField =
+      key !== undefined &&
+      value !== undefined &&
+      (block === null || BLOCK_FIELD_KEY_PATTERN.test(key));
+    if (!isField) {
+      if (block !== null) {
+        appendField(fields, block.key, trimmedLine);
+      }
       continue;
     }
-    const key = match[1].trim().toLowerCase();
-    const value = match[2].trim();
     if (value === '') {
+      block = { key: key.toLowerCase(), indentation };
       continue;
     }
-    const values = fields.get(key) ?? [];
-    values.push(value);
-    fields.set(key, values);
+    appendField(fields, key.toLowerCase(), value);
   }
   return fields;
 }
@@ -232,7 +282,8 @@ export function parseWhoisDate(value: string | null): string | null {
     return null;
   }
   let normalized = text;
-  const compactMatch = /^(\d{4})(\d{2})(\d{2})$/.exec(text);
+  const compactMatch = /^(\d{4})(\d{2})(\d{2})(?:\s.*)?$/.exec(text);
+  const localTimestampMatch = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?$/.exec(text);
   const dottedYearFirstMatch = /^(\d{4})[./](\d{2})[./](\d{2})(.*)$/.exec(text);
   const dayFirstMatch = /^(\d{2})[./](\d{2})[./](\d{4})(.*)$/.exec(text);
   if (compactMatch !== null) {
@@ -241,6 +292,8 @@ export function parseWhoisDate(value: string | null): string | null {
     normalized = `${dottedYearFirstMatch[1]}-${dottedYearFirstMatch[2]}-${dottedYearFirstMatch[3]}T00:00:00Z`;
   } else if (dayFirstMatch !== null) {
     normalized = `${dayFirstMatch[3]}-${dayFirstMatch[2]}-${dayFirstMatch[1]}T00:00:00Z`;
+  } else if (localTimestampMatch !== null) {
+    normalized = `${localTimestampMatch[1]}T${localTimestampMatch[2]}Z`;
   } else if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
     normalized = `${text}T00:00:00Z`;
   } else if (/^\d{2}-[a-z]{3}-\d{4}$/i.test(text)) {
@@ -276,7 +329,8 @@ export function parseWhoisResponse(
     source: 'whois',
     server,
     domain: domain.registrableDomain,
-    registrar: firstValue(fields, FIELD_ALIASES.registrar),
+    registrar:
+      firstValue(fields, FIELD_ALIASES.registrar)?.replace(/\s*\[Tag = [^\]]*\]\s*$/, '') ?? null,
     registrarIanaId: firstValue(fields, FIELD_ALIASES.registrarIanaId),
     registrarUrl: firstValue(fields, FIELD_ALIASES.registrarUrl),
     abuseEmail: firstValue(fields, FIELD_ALIASES.abuseEmail),
@@ -307,6 +361,34 @@ export function parseWhoisResponse(
 
 function isNotFoundResponse(rawText: string): boolean {
   return NOT_FOUND_PATTERNS.some((pattern) => pattern.test(rawText));
+}
+
+function hasRegistrationData(registration: RegistrationInfo): boolean {
+  return (
+    registration.registrar !== null ||
+    registration.createdAt !== null ||
+    registration.updatedAt !== null ||
+    registration.expiresAt !== null ||
+    registration.statuses.length > 0 ||
+    registration.nameServers.length > 0
+  );
+}
+
+function requireRegistrationData(
+  registration: RegistrationInfo,
+  rawText: string,
+  host: string
+): RegistrationInfo {
+  if (hasRegistrationData(registration)) {
+    return registration;
+  }
+  if (RATE_LIMIT_PATTERNS.some((pattern) => pattern.test(rawText))) {
+    throw new DomainInfoError('RATE_LIMITED', `WHOIS server ${host} limited the request rate`);
+  }
+  throw new DomainInfoError(
+    'PROTOCOL_ERROR',
+    `WHOIS server ${host} sent a response without registration data`
+  );
 }
 
 function readReferral(rawText: string, currentHost: string): string | null {
@@ -404,7 +486,11 @@ export async function fetchWhoisRegistration(
         `${name} is not registered according to ${target.host}`
       );
     }
-    const registryRegistration = parseWhoisResponse(rawText, domain, target.host, options);
+    const registryRegistration = requireRegistrationData(
+      parseWhoisResponse(rawText, domain, target.host, options),
+      rawText,
+      target.host
+    );
     const referralHost =
       options.whoisServer === undefined ? readReferral(rawText, target.host) : null;
     if (referralHost === null) {

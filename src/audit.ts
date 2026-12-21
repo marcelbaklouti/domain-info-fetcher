@@ -1,6 +1,7 @@
 import { WEAK_DNSSEC_ALGORITHMS } from './algorithms.js';
 import {
   SEVERITIES,
+  type CertificateInfo,
   type DnsInfo,
   type EmailInfo,
   type Finding,
@@ -26,6 +27,9 @@ const MINIMUM_RSA_KEY_BITS = 2048;
 const MINIMUM_HSTS_MAX_AGE = 15552000;
 const CERTIFICATE_EXPIRY_HIGH_DAYS = 14;
 const CERTIFICATE_EXPIRY_MEDIUM_DAYS = 30;
+const CERTIFICATE_EXPIRY_HIGH_LIFETIME_SHARE = 1 / 6;
+const CERTIFICATE_EXPIRY_MEDIUM_LIFETIME_SHARE = 1 / 3;
+const MILLISECONDS_PER_DAY = 86400000;
 const DOMAIN_EXPIRY_HIGH_DAYS = 30;
 const DOMAIN_EXPIRY_MEDIUM_DAYS = 60;
 const WEAK_SIGNATURE_HASHES = new Set(['MD5', 'SHA-1']);
@@ -34,9 +38,31 @@ export function severityRank(severity: Severity): number {
   return SEVERITIES.indexOf(severity);
 }
 
+export function certificateExpiryThresholds(certificate: CertificateInfo): {
+  mediumDays: number;
+  highDays: number;
+} {
+  const lifetimeDays =
+    (Date.parse(certificate.validTo) - Date.parse(certificate.validFrom)) / MILLISECONDS_PER_DAY;
+  if (!Number.isFinite(lifetimeDays) || lifetimeDays <= 0) {
+    return { mediumDays: CERTIFICATE_EXPIRY_MEDIUM_DAYS, highDays: CERTIFICATE_EXPIRY_HIGH_DAYS };
+  }
+  return {
+    mediumDays: Math.min(
+      CERTIFICATE_EXPIRY_MEDIUM_DAYS,
+      Math.floor(lifetimeDays * CERTIFICATE_EXPIRY_MEDIUM_LIFETIME_SHARE)
+    ),
+    highDays: Math.min(
+      CERTIFICATE_EXPIRY_HIGH_DAYS,
+      Math.floor(lifetimeDays * CERTIFICATE_EXPIRY_HIGH_LIFETIME_SHARE)
+    ),
+  };
+}
+
 function auditCertificate(tls: TlsInfo): Finding[] {
   const findings: Finding[] = [];
   const { certificate } = tls;
+  const expiryThresholds = certificateExpiryThresholds(certificate);
   if (certificate.expired) {
     findings.push({
       id: 'certificate.expired',
@@ -55,11 +81,11 @@ function auditCertificate(tls: TlsInfo): Finding[] {
       detail: `The certificate becomes valid on ${certificate.validFrom}.`,
       recommendation: 'Check the server clock and the issued certificate.',
     });
-  } else if (certificate.daysRemaining <= CERTIFICATE_EXPIRY_MEDIUM_DAYS) {
+  } else if (certificate.daysRemaining <= expiryThresholds.mediumDays) {
     findings.push({
       id: 'certificate.expiring-soon',
       category: 'certificate',
-      severity: certificate.daysRemaining <= CERTIFICATE_EXPIRY_HIGH_DAYS ? 'high' : 'medium',
+      severity: certificate.daysRemaining <= expiryThresholds.highDays ? 'high' : 'medium',
       title: 'Certificate expires soon',
       detail: `The certificate expires in ${certificate.daysRemaining} days (${certificate.validTo}).`,
       recommendation: 'Renew the certificate and verify that automated renewal works.',
@@ -280,6 +306,19 @@ function auditHttp(http: HttpInfo): Finding[] {
 
 function auditDns(dns: DnsInfo): Finding[] {
   const findings: Finding[] = [];
+  if (!dns.exists) {
+    return [
+      {
+        id: 'dns.nonexistent',
+        category: 'dns',
+        severity: 'critical',
+        title: 'Domain name does not exist in DNS',
+        detail: `The resolver answered NXDOMAIN for ${dns.name}.`,
+        recommendation:
+          'Check the spelling, the registration status and the name server delegation of the domain.',
+      },
+    ];
+  }
   if (dns.a.length === 0 && dns.aaaa.length === 0 && dns.cname === null) {
     findings.push({
       id: 'dns.no-address',
@@ -396,15 +435,42 @@ function auditEmail(email: EmailInfo): Finding[] {
       recommendation:
         'Publish a DMARC record at _dmarc, start with "p=none" plus reporting, then move to "p=quarantine" or "p=reject".',
     });
-  } else if (dmarc.policy === 'none') {
-    findings.push({
-      id: 'email.dmarc-policy-none',
-      category: 'email',
-      severity: 'low',
-      title: 'DMARC policy does not block spoofed mail',
-      detail: 'The DMARC policy is "p=none", which only monitors.',
-      recommendation: 'Move to "p=quarantine" or "p=reject" once reports look clean.',
-    });
+  } else {
+    const inheritedFromParent =
+      dmarc.foundAt !== null && dmarc.foundAt !== `_dmarc.${email.domain}`;
+    const effectivePolicy =
+      inheritedFromParent && dmarc.subdomainPolicy !== null ? dmarc.subdomainPolicy : dmarc.policy;
+    if (effectivePolicy === null) {
+      findings.push({
+        id: 'email.dmarc-invalid',
+        category: 'email',
+        severity: 'medium',
+        title: 'DMARC record has no policy',
+        detail: `The DMARC record "${dmarc.record}" has no valid "p=" tag, so receivers ignore it.`,
+        recommendation: 'Add a policy tag such as "p=quarantine" or "p=reject".',
+      });
+    } else if (effectivePolicy === 'none') {
+      findings.push({
+        id: 'email.dmarc-policy-none',
+        category: 'email',
+        severity: 'low',
+        title: 'DMARC policy does not block spoofed mail',
+        detail:
+          inheritedFromParent && dmarc.subdomainPolicy !== null
+            ? `The DMARC record at ${dmarc.foundAt ?? 'the parent domain'} sets "sp=none" for subdomains, which only monitors.`
+            : 'The DMARC policy is "p=none", which only monitors.',
+        recommendation: 'Move to "quarantine" or "reject" once reports look clean.',
+      });
+    } else if (dmarc.percentage !== null && dmarc.percentage < 100) {
+      findings.push({
+        id: 'email.dmarc-partial',
+        category: 'email',
+        severity: 'low',
+        title: 'DMARC policy applies to a part of the mail only',
+        detail: `The DMARC record sets "pct=${dmarc.percentage}", so the policy is not applied to all spoofed mail.`,
+        recommendation: 'Raise "pct" to 100 or remove the tag.',
+      });
+    }
   }
   for (const selector of email.dkim) {
     if (selector.keyBits !== null && selector.keyType === 'rsa' && selector.keyBits < 2048) {

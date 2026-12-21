@@ -5,7 +5,7 @@ import { DomainInfoError } from './errors.js';
 import { fetchMultipleDomainInfo } from './fetch.js';
 import { formatReport } from './report/index.js';
 import { createPainter } from './report/shared.js';
-import type { BatchReport, BatchResult } from './types.js';
+import type { BatchReport } from './types.js';
 import { VERSION } from './version.js';
 
 export const EXIT_CODES = {
@@ -96,12 +96,41 @@ export function findThresholdViolations(report: BatchReport, cliArguments: CliAr
         `${name}: registration expires in ${info.registration.daysUntilExpiry} day(s)`
       );
     }
+    if (
+      cliArguments.minimumAgentLevel !== undefined &&
+      info.agent !== null &&
+      info.agent.level < cliArguments.minimumAgentLevel
+    ) {
+      violations.push(
+        `${name}: agent readiness level ${info.agent.level} is below ${cliArguments.minimumAgentLevel}`
+      );
+    }
   }
   return violations;
 }
 
-function hasLookupFailure(results: readonly BatchResult[], requestedSectionCount: number): boolean {
-  return results.some((result) => !result.ok || result.info.errors.length >= requestedSectionCount);
+export function findIncompleteChecks(report: BatchReport, cliArguments: CliArguments): string[] {
+  const incomplete: string[] = [];
+  for (const result of report.results) {
+    if (!result.ok) {
+      incomplete.push(`${result.domain}: ${result.error.message}`);
+      continue;
+    }
+    const { info } = result;
+    for (const error of info.errors) {
+      incomplete.push(`${info.domain.ascii}: ${error.section} check failed (${error.code})`);
+    }
+    const expiryUnknown =
+      cliArguments.domainDays !== undefined &&
+      info.registration !== null &&
+      info.registration.daysUntilExpiry === null;
+    if (expiryUnknown) {
+      incomplete.push(
+        `${info.domain.ascii}: the registry does not publish an expiry date, --domain-days could not be evaluated`
+      );
+    }
+  }
+  return incomplete;
 }
 
 function shouldUseColor(cliArguments: CliArguments, environment: CliEnvironment): boolean {
@@ -200,6 +229,13 @@ export async function runCli(
     }
   }
   const violations = findThresholdViolations(report, cliArguments);
+  const incompleteChecks = findIncompleteChecks(report, cliArguments);
+  if (incompleteChecks.length > 0 && !cliArguments.quiet) {
+    environment.writeError(`${paint('yellow', 'Could not be completed:')}\n`);
+    for (const incompleteCheck of incompleteChecks) {
+      environment.writeError(`  ${incompleteCheck}\n`);
+    }
+  }
   if (violations.length > 0) {
     environment.writeError(`${paint('red', 'Threshold violated:')}\n`);
     for (const violation of violations) {
@@ -207,8 +243,5 @@ export async function runCli(
     }
     return EXIT_CODES.thresholdViolated;
   }
-  const requestedSectionCount = cliArguments.fetchOptions.sections?.length ?? 1;
-  return hasLookupFailure(report.results, requestedSectionCount)
-    ? EXIT_CODES.lookupFailed
-    : EXIT_CODES.success;
+  return incompleteChecks.length > 0 ? EXIT_CODES.lookupFailed : EXIT_CODES.success;
 }

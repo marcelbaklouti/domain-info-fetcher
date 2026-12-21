@@ -92,7 +92,7 @@ Existing commands keep working: `--file`, `--concurrency`, `--format json|csv|ta
   `ssl`, `server` and `whois` are still accepted.
 - The CSV columns changed. See the header row of the output.
 - JSON output follows the new result fields from section 2.
-- Exit codes: `0` success, `1` a domain could not be checked, `2` a threshold was violated,
+- Exit codes: `0` success, `1` a domain or one of its checks could not be completed, `2` a threshold was violated,
   `64` invalid command line.
 - Progress and messages go to stderr, the report goes to stdout. Piping into `jq` works without
   extra flags.
@@ -102,4 +102,5 @@ Existing commands keep working: `--file`, `--concurrency`, `--format json|csv|ta
 Post-quantum readiness, TLS version probing, certificate chain analysis, HTTP security headers,
 AAAA, CAA, HTTPS records, DNSSEC, SPF, DMARC, DKIM, MTA-STS, RDAP, findings with a score,
 `fetchMultipleDomainInfo`, retries, `AbortSignal`, custom DNS servers, `resolveTo`, Markdown,
-NDJSON and SARIF reports, and CI thresholds. See the [README](../README.md).
+NDJSON and SARIF reports, CI thresholds, and the
+[agent readiness check](agent-readiness.md). See the [README](../README.md).

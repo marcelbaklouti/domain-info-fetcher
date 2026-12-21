@@ -131,7 +131,8 @@ describe('formatReport', () => {
     expect(sarif.version).toBe('2.1.0');
     const [run] = sarif.runs;
     expect(run?.tool.driver.name).toBe('domain-info-fetcher');
-    expect(run?.results.length).toBe(info.findings.length);
+    expect(run?.results.length).toBe(info.findings.length + 1);
+    expect(run?.results.some((result) => result.ruleId === 'lookup.failed')).toBe(true);
     const ruleIdentifiers = new Set(run?.tool.driver.rules.map((rule) => rule.id));
     expect(run?.results.every((result) => ruleIdentifiers.has(result.ruleId))).toBe(true);
     expect(
