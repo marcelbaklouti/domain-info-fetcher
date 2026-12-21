@@ -24,7 +24,7 @@
   },
   "files": [
     "dist",
-    "docs",
+    "docs/*.md",
     "CHANGELOG.md"
   ],
   "sideEffects": false,
