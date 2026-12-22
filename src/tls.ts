@@ -80,6 +80,17 @@ function readChain(socket: tls.TLSSocket, now: Date, includePem: boolean): Certi
   return chain;
 }
 
+export function describeKeyExchange(
+  type: string,
+  name: string | null,
+  size: number | null
+): KeyExchangeInfo {
+  if (name === null || !/MLKEM/i.test(name)) {
+    return { type, name, size };
+  }
+  return { type: /^MLKEM/i.test(name) ? 'ML-KEM' : 'ML-KEM hybrid', name, size };
+}
+
 function readKeyExchange(socket: tls.TLSSocket): KeyExchangeInfo | null {
   const ephemeralKeyInfo = socket.getEphemeralKeyInfo();
   if (ephemeralKeyInfo === null || !('type' in ephemeralKeyInfo)) {
@@ -89,7 +100,7 @@ function readKeyExchange(socket: tls.TLSSocket): KeyExchangeInfo | null {
   if (type === undefined) {
     return null;
   }
-  return { type, name: name ?? null, size: size ?? null };
+  return describeKeyExchange(type, name ?? null, size ?? null);
 }
 
 type HandshakeOutcome = 'accepted' | 'rejected' | 'reset' | 'failed';
@@ -285,13 +296,7 @@ export async function inspectTls(host: string, options: ResolvedOptions): Promis
       keyExchange:
         readKeyExchange(socket) ??
         (tlsThirteenNegotiated && postQuantumProbe.supportedGroups[0] !== undefined
-          ? {
-              type: /^MLKEM/i.test(postQuantumProbe.supportedGroups[0])
-                ? 'ML-KEM'
-                : 'ML-KEM hybrid',
-              name: postQuantumProbe.supportedGroups[0],
-              size: null,
-            }
+          ? describeKeyExchange('ML-KEM', postQuantumProbe.supportedGroups[0], null)
           : null),
       alpnProtocol: typeof socket.alpnProtocol === 'string' ? socket.alpnProtocol : null,
       trusted: socket.authorized,

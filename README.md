@@ -8,7 +8,7 @@ Give it a domain name. It tells you how healthy and secure that domain is, in pl
 to fix.
 
 ```bash
-npx domain-info-fetcher example.com
+pnpm dlx domain-info-fetcher example.com
 ```
 
 ![Report for a single domain](docs/images/report.png)
@@ -53,13 +53,13 @@ All checks run at the same time. If one check fails, you still get the results o
 You need Node.js 22.13 or newer.
 
 ```bash
-npm install domain-info-fetcher
+pnpm add domain-info-fetcher   # or: npm install domain-info-fetcher
 ```
 
 Or run it once without installing:
 
 ```bash
-npx domain-info-fetcher example.com
+pnpm dlx domain-info-fetcher example.com
 ```
 
 ## Use it on the command line
@@ -433,10 +433,10 @@ See the **[upgrade guide](docs/upgrading-to-v4.md)**.
 ## Development
 
 ```bash
-npm install
-npm test          # offline test suite against local TLS, DNS, WHOIS and RDAP servers
-npm run check     # types, lint, format, tests, build, package checks
-npm run cli -- example.com
+pnpm install
+pnpm test         # offline test suite against local TLS, DNS, WHOIS and RDAP servers
+pnpm run check    # types, lint, format, tests, build, package checks
+pnpm run cli example.com
 ```
 
 Examples are in [`examples/`](examples). Changes are listed in the [changelog](CHANGELOG.md).

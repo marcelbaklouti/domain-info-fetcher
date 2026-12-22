@@ -3,10 +3,13 @@ import {
   assessPostQuantum,
   auditDomain,
   calculateScore,
+  checkPostQuantum,
   gradeForScore,
   type CertificateInfo,
   type TlsInfo,
 } from '../src/index.js';
+import { describeKeyExchange } from '../src/tls.js';
+import { startScenario } from './helpers/scenario.js';
 
 function createCertificate(quantumSafe: boolean, selfSigned = false): CertificateInfo {
   return {
@@ -224,5 +227,28 @@ describe('scoring', () => {
     expect(audit(10)).toEqual(['high:certificate.expiring-soon']);
     expect(audit(25)).toEqual(['medium:certificate.expiring-soon']);
     expect(audit(31)).toEqual([]);
+  });
+});
+
+describe('describeKeyExchange', () => {
+  it('labels ML-KEM groups the same on every Node.js version', () => {
+    expect(describeKeyExchange('TLSGroup', 'X25519MLKEM768', null).type).toBe('ML-KEM hybrid');
+    expect(describeKeyExchange('TLSGroup', 'MLKEM1024', null).type).toBe('ML-KEM');
+    expect(describeKeyExchange('ECDH', 'X25519', 253)).toEqual({
+      type: 'ECDH',
+      name: 'X25519',
+      size: 253,
+    });
+  });
+
+  it('does not report a negotiated ML-KEM group as classical', async () => {
+    const server = await startScenario();
+    try {
+      const assessment = await checkPostQuantum('example.test', server.options);
+      expect(assessment.keyExchange.status).toBe('post-quantum');
+      expect(assessment.keyExchange.classicalGroup).toBeNull();
+    } finally {
+      await server.close();
+    }
   });
 });
