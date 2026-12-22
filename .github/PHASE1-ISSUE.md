@@ -1,5 +1,5 @@
 ---
-title: "[ROADMAP] Implement WHOIS Integration (v2.3.0)"
+title: '[ROADMAP] Implement WHOIS Integration (v2.3.0)'
 labels: roadmap, v2.3.0, enhancement
 assignees:
 ---

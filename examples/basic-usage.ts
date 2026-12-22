@@ -1,75 +1,26 @@
-import { fetchDomainInfo } from "../index";
+import { fetchDomainInfo } from '../src/index.js';
 
-/**
- * Basic usage example for the domain-info-fetcher package
- */
-async function main(): Promise<void> {
-  try {
-    // Replace with your domain
-    const domain = "baklouti.de";
-    console.log(`Fetching information for ${domain}...`);
+const domain = process.argv[2] ?? 'example.com';
+const info = await fetchDomainInfo(domain);
 
-    const domainInfo = await fetchDomainInfo(domain);
+console.log(`Domain: ${info.domain.unicode}`);
+console.log(`Score: ${String(info.score.value)} (${info.score.grade})`);
 
-    if (!domainInfo) {
-      console.error("No domain information returned");
-      return;
-    }
-
-    // SSL Certificate Information
-    console.log("\n🔒 SSL Certificate:");
-    console.log(`  - Issued to: ${JSON.stringify(domainInfo.sslData.subject)}`);
-    console.log(`  - Issued by: ${JSON.stringify(domainInfo.sslData.issuer)}`);
-    console.log(`  - Valid: ${domainInfo.sslData.valid ? "✅ Yes" : "❌ No"}`);
-    console.log(
-      `  - Valid from: ${new Date(
-        domainInfo.sslData.validFrom
-      ).toLocaleDateString()}`
-    );
-    console.log(
-      `  - Valid until: ${new Date(
-        domainInfo.sslData.validTo
-      ).toLocaleDateString()}`
-    );
-
-    // Server Information
-    console.log("\n🖥️ Server:");
-    console.log(
-      `  - Server software: ${domainInfo.serverData || "Not available"}`
-    );
-    console.log(`  - HTTP Status: ${domainInfo.httpStatus || "Not available"}`);
-
-    // DNS Information
-    if (domainInfo.dnsData) {
-      console.log("\n🌐 DNS Records:");
-      console.log(`  - A Records: ${domainInfo.dnsData.A.join(", ")}`);
-      console.log(`  - CNAME: ${domainInfo.dnsData.CNAME || "None"}`);
-
-      if (domainInfo.dnsData.MX.length) {
-        console.log("  - MX Records:");
-        domainInfo.dnsData.MX.forEach((mx) => {
-          console.log(`    * ${mx.exchange} (priority: ${mx.priority})`);
-        });
-      }
-
-      if (domainInfo.dnsData.TXT.length) {
-        console.log("  - TXT Records:");
-        domainInfo.dnsData.TXT.forEach((txt) => {
-          console.log(`    * ${txt}`);
-        });
-      }
-    } else {
-      console.log("\n🌐 DNS Records: Not available");
-    }
-  } catch (error) {
-    console.error("❌ Error fetching domain information:");
-    if (error instanceof Error) {
-      console.error(`   ${error.message}`);
-    } else {
-      console.error(`   ${String(error)}`);
-    }
-  }
+if (info.tls) {
+  console.log(`Certificate issuer: ${info.tls.certificate.issuerName ?? 'unknown'}`);
+  console.log(`Certificate days remaining: ${String(info.tls.certificate.daysRemaining)}`);
 }
 
-// Run the example
-main().catch(console.error);
+if (info.registration) {
+  console.log(`Registrar: ${info.registration.registrar ?? 'unknown'}`);
+  console.log(`Registration expires: ${info.registration.expiresAt ?? 'unknown'}`);
+}
+
+for (const finding of info.findings) {
+  console.log(`[${finding.severity}] ${finding.title}`);
+  console.log(`  ${finding.recommendation}`);
+}
+
+for (const sectionError of info.errors) {
+  console.error(`${sectionError.section} could not be checked: ${sectionError.message}`);
+}

@@ -1,0 +1,19 @@
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = placeholder
+[ca_ext]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+[leaf_ext]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:example.test, DNS:www.example.test, DNS:mail.shop.example.test
+[rsa_ext]
+basicConstraints = critical, CA:FALSE
+subjectAltName = DNS:rsa.example.test
+[weak_ext]
+subjectAltName = DNS:weak.example.test
