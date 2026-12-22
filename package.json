@@ -34,7 +34,7 @@
   },
   "scripts": {
     "clean": "node scripts/clean.mjs",
-    "build": "npm run clean && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node scripts/finalize-build.mjs",
+    "build": "pnpm run clean && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node scripts/finalize-build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -42,9 +42,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build && npm run check:package",
-    "check:package": "publint --pack npm && attw --pack . --profile node16",
-    "prepublishOnly": "npm run check",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm run test && pnpm run build && pnpm run check:package",
+    "check:package": "publint --pack pnpm && attw --pack . --profile node16",
+    "prepublishOnly": "pnpm run check",
     "cli": "tsx src/cli.ts",
     "example": "tsx examples/basic-usage.ts",
     "example:batch": "tsx examples/batch-usage.ts",
@@ -55,6 +55,7 @@
   "engines": {
     "node": ">=22.13.0"
   },
+  "packageManager": "pnpm@10.28.0",
   "keywords": [
     "domain",
     "domain-info",

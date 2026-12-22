@@ -84,7 +84,7 @@ test the change on a staging system first.
 ## Step 3: Verify
 
 ```bash
-npx domain-info-fetcher example.com --only tls
+pnpm dlx domain-info-fetcher example.com --only tls
 ```
 
 The report should now show `Key exchange: hybrid (X25519MLKEM768)`. With OpenSSL 3.5+ you can
@@ -97,7 +97,7 @@ openssl s_client -connect example.com:443 -groups X25519MLKEM768 </dev/null
 To keep it that way, add a check to your CI or monitoring:
 
 ```bash
-npx domain-info-fetcher example.com --only tls --fail-on medium
+pnpm dlx domain-info-fetcher example.com --only tls --fail-on medium
 ```
 
 ## Step 4: Prepare for post-quantum certificates

@@ -6,7 +6,7 @@ exist and how to sign in. The agent readiness check tells you which of these sig
 already sends, and what to add next.
 
 ```bash
-npx domain-info-fetcher example.com --only agent
+pnpm dlx domain-info-fetcher example.com --only agent
 ```
 
 ![Agent readiness check](images/agent.png)
@@ -138,7 +138,7 @@ console.log(agent.nextLevel); // { level: 4, name: 'Agent-Integrated', instructi
 ## Use it in CI
 
 ```bash
-npx domain-info-fetcher example.com --only agent --min-agent-level 3
+pnpm dlx domain-info-fetcher example.com --only agent --min-agent-level 3
 ```
 
 The command exits with code 2 when the level is lower.
